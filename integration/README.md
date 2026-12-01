@@ -12,7 +12,18 @@ npx playwright install chromium
 CBQ_DEV_PROJECT_REF='<référence DEV confirmée par CON-2>' npx playwright test -c playwright.dev.config.js
 ```
 
-Le rapport JSON est écrit dans `test-results/dev-integration.json`. Copier ce rapport dans un emplacement distinct avant de relancer la suite historique, dont le répertoire de résultats par défaut est `test-results/`. Avec `--list`, la découverte de six cas vérifie uniquement leur enregistrement.
+Chromium doit disposer de ses bibliothèques système et de polices. Sur une image Debian minimale, installer les dépendances de Playwright et vérifier que Fontconfig trouve une police sans empattement avant la recette.
+
+Les rapports JSON et HTML, ainsi que les traces des six parcours, sont écrits dans `artifacts/dev-integration/`. Les traces enregistrent les actions, le DOM et le réseau. Les captures vidéo image par image sont désactivées pour limiter la charge liée à la vidéo d’accueil. Avec `--list`, la découverte de six cas vérifie uniquement leur enregistrement.
+
+La suite historique utilise sa propre configuration. Pour générer ses rapports et ses traces dans un répertoire indépendant du rapport DEV :
+
+```bash
+PLAYWRIGHT_JSON_OUTPUT_FILE=test-results/historique.json \
+PLAYWRIGHT_HTML_OUTPUT_DIR=test-results/historique-html \
+PLAYWRIGHT_HTML_OPEN=never \
+npx playwright test --reporter=list,json,html --trace on
+```
 
 ## Périmètre
 

@@ -23,10 +23,15 @@ test.beforeEach(async ({ context, page, request }) => {
     return route.abort();
   });
 
-  await page.goto('/index.html');
+  await page.goto('/index.html', { waitUntil: 'domcontentloaded' });
 });
 
 test('la configuration du frontend donne accès aux réglages Auth de Supabase DEV', async ({ page }) => {
+  await expect.poll(() => page.evaluate(async () => {
+    const { isSupabaseInitialized } = await import('/src/lib/supabaseClient.js');
+    return isSupabaseInitialized();
+  }), { message: 'Le frontend doit initialiser son client Supabase réel' }).toBe(true);
+
   const result = await page.evaluate(async () => {
     const response = await fetch(new URL('/auth/v1/settings', window.SUPABASE_URL), {
       headers: { apikey: window.SUPABASE_ANON_KEY },
@@ -47,7 +52,12 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 
     test('termine une partie depuis l’accueil et revient aux catégories', async ({ page }) => {
       await page.getByRole('link', { name: 'Jouer', exact: true }).click();
       await page.getByRole('link', { name: 'Continuer sans se connecter' }).click();
-      await page.locator('[data-mode-slug="solo"]').click();
+      const soloHeading = page.getByRole('heading', { name: /^jouer seul$/i });
+      if (viewport.width <= 749) {
+        await soloHeading.click();
+      } else {
+        await page.locator('[data-mode-slug="solo"]').click();
+      }
       await page.locator('[data-category-slug="geographie"]').click();
 
       const options = page.locator('.solo-quiz-answers .quiz-option-btn');
@@ -75,7 +85,7 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 
 }
 
 test('la proposition de question demande une connexion et permet de revenir à l’accueil', async ({ page }) => {
-  await page.locator('a[href="pages/proposer-question.html"]').first().click();
+  await page.locator('footer').getByRole('link', { name: 'Proposer une question', exact: true }).click();
   await expect(page).toHaveURL('/pages/proposer-question.html');
   await expect(page.locator('[data-question-submission-auth-state]')).toBeVisible();
   await expect(page.locator('[data-question-submission-form]')).toBeHidden();
@@ -85,7 +95,7 @@ test('la proposition de question demande une connexion et permet de revenir à l
 });
 
 test('la page de proposition publicitaire s’ouvre et revient à l’accueil', async ({ page }) => {
-  await page.locator('a[href="pages/proposer-publicite.html"]').first().click();
+  await page.locator('footer').getByRole('link', { name: 'Proposer une pub', exact: true }).click();
   await expect(page).toHaveURL('/pages/proposer-publicite.html');
   await expect(page.getByRole('heading', { name: /Pour votre publicité/ })).toBeVisible();
   await page.getByRole('link', { name: /Retour/ }).click();

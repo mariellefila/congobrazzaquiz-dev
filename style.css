@@ -207,6 +207,10 @@ button:hover {
   gap: 26px;
 }
 
+.proposal-form[hidden] {
+  display: none;
+}
+
 .proposal-form-header {
   display: flex;
   align-items: flex-start;
@@ -4156,6 +4160,10 @@ body.solo-quiz-active [data-quiz-stage] {
 
   body.solo-quiz-active:not(.solo-result-mode) .solo-quiz-card {
     margin-top: 8px;
+  }
+
+  .solo-quiz-question {
+    margin-top: 0;
   }
 }
 
