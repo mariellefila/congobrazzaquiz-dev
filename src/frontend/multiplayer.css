@@ -1,0 +1,68 @@
+.mp-page { min-height: 100dvh; color: #172941; }
+.mp-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .75rem 1.4rem;
+  align-items: center;
+  padding: 1rem max(1rem, calc((100% - 60rem) / 2));
+  background: #23375c;
+}
+.mp-nav[hidden] { display: none; }
+.mp-nav a { color: white; font-weight: 650; }
+.mp-nav a:first-child { margin-inline-end: auto; }
+.mp-panel {
+  box-sizing: border-box;
+  width: min(60rem, calc(100% - 1.5rem));
+  margin: clamp(.75rem, 3vw, 2rem) auto;
+  padding: clamp(1rem, 3vw, 2.5rem);
+  border-radius: 24px;
+  background: #fff;
+  box-shadow: 0 12px 40px #22365a18;
+  overflow-wrap: anywhere;
+}
+.mp-panel h1 { margin-block: 0 1rem; }
+.mp-panel p:empty { display: none; }
+.mp-panel label { display: grid; gap: .45rem; font-weight: 650; }
+.mp-panel input, .mp-panel select {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: .6rem;
+  border: 1px solid #72839a;
+  border-radius: 8px;
+  background: white;
+  color: inherit;
+  font: inherit;
+}
+.mp-panel form { display: grid; gap: 1rem; }
+.mp-fields, .mp-choices {
+  display: grid;
+  gap: .75rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}
+.mp-panel button { margin: 0; min-height: 44px; }
+.mp-panel button + button { margin-top: .6rem; }
+.mp-panel button:disabled { opacity: .7; cursor: default; }
+.mp-choices button + button { margin-top: 0; }
+.mp-choices button, .mp-choices p {
+  background: #e8effb;
+  color: #172941;
+  border-radius: 12px;
+  margin: 0;
+  padding: .9rem;
+  text-align: start;
+}
+.mp-pad .mp-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.mp-pad .mp-choices button { min-height: clamp(70px, 16dvh, 160px); text-align: center; font-size: 2rem; }
+.mp-choices button:hover:not(:disabled) { background: #ccdcf5; }
+.mp-panel #clock { font-size: 1.3em; font-weight: bold; text-align: center; font-variant-numeric: tabular-nums; }
+.mp-panel .mp-code { font-size: 1.45em; font-weight: bold; letter-spacing: .12em; }
+.mp-panel canvas { display: block; max-width: 100%; margin: 1rem auto; }
+.mp-panel img { display: block; max-width: 100%; max-height: 30dvh; margin: 1rem auto; object-fit: contain; }
+.mp-panel table { width: 100%; border-collapse: collapse; }
+.mp-panel caption { font-weight: 700; text-align: start; padding: 1rem 0 .5rem; }
+.mp-panel th, .mp-panel td { padding: .5em; border-bottom: 1px solid #d5deeb; text-align: start; }
+.mp-projection { background: #172941; }
+.mp-projection .mp-panel { width: min(96vw, 165dvh); font-size: clamp(1rem, 2.25vw, 2rem); }
+.mp-projection .mp-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.mp-projection .mp-panel h2 { font-size: 1.2em; }
