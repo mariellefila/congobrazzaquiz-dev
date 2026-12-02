@@ -232,8 +232,7 @@ declare
   v_phase text;
   v_state jsonb;
   v_ranking jsonb;
-  v_distribution jsonb;
-  v_unanswered integer;
+  v_question_stats jsonb;
 begin
   -- Wait for any accepted, in-flight response before computing the result.
   select * into v_game from multiplayer.sessions where id = p_game_id for share;
@@ -261,11 +260,15 @@ begin
     'phase', v_phase, 'round', v_game.current_round, 'question_count', v_game.question_count,
     'server_now', v_now, 'deadline', v_game.deadline);
   if v_host then
-    v_state := v_state || jsonb_build_object('code', v_game.code, 'players', (
+    v_state := v_state || jsonb_build_object('code', v_game.code);
+  end if;
+  if v_host or (not p_projection and v_phase = 'lobby') then
+    v_state := v_state || jsonb_build_object('players', (
       select coalesce(jsonb_agg(jsonb_build_object('name', name, 'avatar', avatar) order by name, user_id), '[]'::jsonb)
       from multiplayer.members where game_id = p_game_id
     ));
-  elsif not p_projection then
+  end if;
+  if not p_projection and not v_host then
     v_state := v_state || jsonb_build_object('choice_ids',
       case when v_phase = 'lobby' then '[]'::jsonb else '["A","B","C","D"]'::jsonb end,
       'answered', exists (select from multiplayer.responses
@@ -297,19 +300,29 @@ begin
       'score', score, 'rank', rank) order by rank, name, user_id), '[]'::jsonb)
     into v_ranking from ranked;
 
-    select jsonb_build_object('A', count(*) filter (where a.choice = 'A'),
-                              'B', count(*) filter (where a.choice = 'B'),
-                              'C', count(*) filter (where a.choice = 'C'),
-                              'D', count(*) filter (where a.choice = 'D')),
-           count(*) filter (where a.choice is null)
-    into v_distribution, v_unanswered
-    from multiplayer.members m
-    left join multiplayer.responses a
-      on a.game_id = m.game_id and a.user_id = m.user_id and a.round = v_game.current_round
-    where m.game_id = p_game_id;
-    v_state := v_state || jsonb_build_object('result', jsonb_build_object(
-      'correct_choice', v_round.correct_choice, 'distribution', v_distribution,
-      'unanswered', v_unanswered, 'ranking', v_ranking));
+    select jsonb_agg(stats order by number)
+    into v_question_stats
+    from (
+      select r.number, jsonb_build_object(
+        'round', r.number, 'correct_choice', r.correct_choice,
+        'distribution', jsonb_build_object(
+          'A', count(*) filter (where a.choice = 'A'),
+          'B', count(*) filter (where a.choice = 'B'),
+          'C', count(*) filter (where a.choice = 'C'),
+          'D', count(*) filter (where a.choice = 'D')),
+        'unanswered', (select count(*) from multiplayer.members where game_id = p_game_id)
+          - count(a.choice)
+      ) as stats
+      from multiplayer.rounds r
+      left join multiplayer.responses a on a.game_id = r.game_id and a.round = r.number
+      where r.game_id = p_game_id and (v_phase = 'finished' or r.number = v_game.current_round)
+      group by r.number, r.correct_choice
+    ) per_round;
+    v_state := v_state || jsonb_build_object('result',
+      ((v_question_stats -> -1) - 'round') || jsonb_build_object('ranking', v_ranking));
+    if v_phase = 'finished' then
+      v_state := jsonb_set(v_state, '{result,question_stats}', v_question_stats);
+    end if;
   end if;
   return v_state;
 end;

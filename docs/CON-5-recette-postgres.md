@@ -35,9 +35,9 @@ distinctes.
 | Rôle ou scénario | Vérification |
 | --- | --- |
 | Animateur | Création, banque insuffisante, minimum au démarrage, démarrage, passage en fin de chrono, progression périmée rejetée, fin, fermeture |
-| Joueur réseau | Question et choix visibles, accès interdit à une autre partie |
-| Joueur salle | Pad limité à A–D, reprise par le même compte, confirmation, résultat absent du pad |
-| Projection anonyme | Lecture avec le jeton valide, rotation, question, expiration intégrale malgré toutes les réponses, distribution et classement, invalidation après fermeture |
+| Joueur réseau | Liste au salon, question et choix visibles, statistiques finales, accès interdit à une autre partie |
+| Joueur salle | Liste au salon avec seulement pseudo et avatar, pad limité à A–D, reprise par le même compte, confirmation, résultat absent du pad |
+| Projection anonyme | Lecture avec le jeton valide, rotation, question, expiration intégrale malgré toutes les réponses, distribution et classement, statistiques ordonnées à la fin, liste du salon absente, invalidation après fermeture |
 | Écritures concurrentes | Deux adhésions pour une dernière place donnent un succès et un quota atteint, deux réponses simultanées du même joueur donnent un succès et un doublon |
 | Score et délais | Réponse tardive ou sur ancienne manche refusée, un point par bonne réponse, rang 1/1/3/3, joueurs sans réponse à la dernière manche |
 | Maintenance | Suppression en cascade, partie expirée inaccessible et purge réservée au rôle de service |

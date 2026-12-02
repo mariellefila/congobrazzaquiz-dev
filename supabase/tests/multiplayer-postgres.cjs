@@ -89,13 +89,19 @@ async function run() {
   assert.match(seats.find(seat => seat.status === 'rejected').reason.message, /MP_FULL/);
   const last = seats[0].status === 'fulfilled' ? fourth : extra;
   const outsider = last === fourth ? extra : fourth;
-  assert.equal((await rpc(host, 'state', game)).players.length, 4);
+  const lobby = await rpc(first, 'state', game);
+  assert.deepEqual(lobby.players, (await rpc(host, 'state', game)).players);
+  assert.equal(lobby.players.length, 4);
+  for (const player of lobby.players) assert.deepEqual(Object.keys(player).sort(), ['avatar', 'name']);
+  await assert.rejects(rpc(outsider, 'state', game), /MP_FORBIDDEN/);
   await assert.rejects(rpc(first, 'start', game), /MP_FORBIDDEN/);
 
   const old = await rpc(host, 'projection_link', game);
   const { token } = await rpc(host, 'projection_link', game);
   await assert.rejects(rpc(anon, 'projection', game, old.token), /MP_FORBIDDEN/);
-  assert.equal((await rpc(anon, 'projection', game, token)).phase, 'lobby');
+  const projectedLobby = await rpc(anon, 'projection', game, token);
+  assert.equal(projectedLobby.phase, 'lobby');
+  assert.ok(!('players' in projectedLobby));
   await assert.rejects(rpc(anon, 'next', game, 1), /permission denied/);
   await assert.rejects(rpc(anon, 'answer', game, 1, 'A'), /permission denied/);
   await rpc(host, 'start', game);
@@ -105,7 +111,7 @@ async function run() {
   const screen = await rpc(anon, 'projection', game, token);
   const pad = await rpc(first, 'state', game);
   assert.deepEqual(pad.choice_ids, ['A', 'B', 'C', 'D']);
-  assert.ok(!('question' in pad) && !('result' in pad));
+  assert.ok(!('question' in pad) && !('result' in pad) && !('players' in pad));
   assert.equal(Object.keys(screen.question.choices).length, 4);
   assert.ok(!('result' in screen));
   assert.equal(Date.parse(screen.deadline) - Date.parse(screen.server_now) <= 5000, true);
@@ -127,6 +133,7 @@ async function run() {
   await admin.query('select pg_sleep(5.1)');
   const results = await rpc(anon, 'projection', game, token);
   assert.equal(results.phase, 'results');
+  assert.ok(!('question_stats' in results.result));
   assert.equal(results.result.correct_choice, correct);
   assert.equal(results.result.distribution[correct], 2);
   assert.equal(results.result.distribution[wrong], 2);
@@ -143,6 +150,13 @@ async function run() {
   const finished = await rpc(anon, 'projection', game, token);
   assert.equal(finished.phase, 'finished');
   assert.equal(finished.result.unanswered, 4);
+  assert.deepEqual(finished.result.question_stats, [
+    { round: 1, correct_choice: correct, distribution: results.result.distribution, unanswered: 0 },
+    { round: 2, correct_choice: finished.result.correct_choice, distribution: { A: 0, B: 0, C: 0, D: 0 }, unanswered: 4 }
+  ]);
+  assert.deepEqual((await rpc(host, 'state', game)).result, finished.result);
+  const finishedPad = await rpc(first, 'state', game);
+  assert.ok(!('question' in finishedPad) && !('result' in finishedPad));
   assert.deepEqual(finished.result.ranking.map(entry => entry.score), [1,1,0,0]);
   await rpc(host, 'close', game);
   assert.equal(await value(admin, 'select count(*)::int as value from multiplayer.responses'), 0);
@@ -154,6 +168,9 @@ async function run() {
   await assert.rejects(rpc(host, 'projection_link', network.game_id), /MP_FORBIDDEN/);
   await rpc(first, 'join', network.code, 'First');
   await rpc(second, 'join', network.code, 'Second');
+  assert.deepEqual((await rpc(first, 'state', network.game_id)).players, [
+    { name: 'First', avatar: null }, { name: 'Second', avatar: null }
+  ]);
   await rpc(host, 'start', network.game_id);
   const phone = await rpc(first, 'state', network.game_id);
   assert.ok(phone.question.text.startsWith('Test') && !('result' in phone));
@@ -163,6 +180,11 @@ async function run() {
   await assert.rejects(rpc(host, 'state', other.game_id), /MP_NOT_FOUND/);
   assert.equal(Number(await rpc(service, 'purge_expired')), 1);
   assert.equal((await rpc(first, 'state', network.game_id)).phase, 'question');
+  await admin.query('select pg_sleep(5.1)');
+  await rpc(host, 'next', network.game_id, 1);
+  const networkFinished = await rpc(first, 'state', network.game_id);
+  assert.equal(networkFinished.result.question_stats.length, 1);
+  assert.equal(networkFinished.result.question_stats[0].unanswered, 2);
   console.log('PASS network visibility, isolation, final result, cascading close, service-only expiry cleanup');
 }
 
