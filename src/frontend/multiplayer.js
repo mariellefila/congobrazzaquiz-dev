@@ -47,6 +47,12 @@ function element(tag, text, parent = content) {
   return node;
 }
 
+function block(className, parent = content) {
+  const node = element('div', '', parent);
+  node.className = className;
+  return node;
+}
+
 function button(label, action, parent = content) {
   const node = element('button', label, parent);
   node.type = 'button';
@@ -152,7 +158,15 @@ async function showCreate() {
 function showJoin(user) {
   title.textContent = 'Rejoindre une partie';
   if (!code) {
-    submit(form('code'), (values) => location.assign(page({ code: values.get('code').toUpperCase() })));
+    document.body.classList.add('mp-code-entry');
+    const node = form('code');
+    const input = node.elements.code;
+    const boxes = Array.from({ length: 10 }, () => element('span', '', node.querySelector('.mp-code-boxes')));
+    input.addEventListener('input', () => {
+      boxes.forEach((box, index) => { box.textContent = input.value[index]?.toUpperCase() ?? ''; });
+    });
+    input.dispatchEvent(new Event('input'));
+    submit(node, (values) => location.assign(page({ code: values.get('code').toUpperCase() })));
     return;
   }
   element('p', 'Code de la partie ' + code);
@@ -165,10 +179,15 @@ function showJoin(user) {
 }
 
 function showLobby(state, host) {
-  title.textContent = projection ? 'Projection · Salon' : 'Salon de la partie';
+  title.textContent = projection ? 'Projection · Salon' : host ? 'Ma partie à plusieurs' : 'Vous avez rejoint la salle !';
+  element('p', host ? 'Invitez vos joueurs et animez la partie en direct.' : 'En attente du lancement de la partie par l’animateur.');
+  const grid = block('mp-lobby');
   if (host) {
+    const invitation = block('mp-card mp-invitation', grid);
+    element('h2', 'Code de la partie', invitation);
     const link = page({ code: state.code });
-    const codeText = element('p', state.code);
+    const codeLine = block('mp-code-line', invitation);
+    const codeText = element('span', state.code, codeLine);
     codeText.className = 'mp-code';
     button('Copier le code', async () => {
       try {
@@ -177,22 +196,43 @@ function showLobby(state, host) {
       } catch {
         feedback.textContent = 'Sélectionnez le code affiché pour le copier.';
       }
-    });
-    const join = element('a', 'Lien pour rejoindre');
+    }, codeLine);
+    const join = element('a', 'Lien pour rejoindre', invitation);
     join.href = link;
-    const canvas = element('canvas', 'QR du lien de participation');
+    const canvas = element('canvas', 'QR du lien de participation', invitation);
     import('https://cdn.jsdelivr.net/npm/qrcode@1.5.4/+esm')
       .then(({ default: qr }) => qr.toCanvas(canvas, link.href, { width: 200 }))
       .catch(() => canvas.replaceWith(document.createTextNode('QR indisponible. Le lien de participation est affiché.')));
-    button('Démarrer', () => mutate('mp_start'));
-  } else {
-    element('p', 'En attente de l’animateur.');
+    const rules = block('mp-card', grid);
+    element('h2', 'Règles de la partie', rules);
+    const details = block('mp-rules', rules);
+    for (const [label, value] of [
+      ['Mode', state.mode === 'room' ? 'Salle' : 'Réseau'],
+      ['Questions', state.question_count],
+      ['Points', '1 par bonne réponse'],
+      ['Joueurs', state.players.length],
+    ]) {
+      const tile = block('mp-rule', details);
+      element('span', label, tile);
+      element('strong', value, tile);
+    }
   }
   if (state.players) {
-    element('h2', 'Participants (' + state.players.length + ')');
-    const list = element('ul', '');
+    const roster = block('mp-card mp-roster', grid);
+    element('h2', 'Joueurs dans la partie (' + state.players.length + ')', roster);
+    const list = element('ul', '', roster);
     state.players.forEach((player) => element('li', playerName(player), list));
+    if (!state.players.length) element('p', 'Aucun joueur connecté pour le moment.', roster);
   }
+  if (host) {
+    const actions = block('mp-card mp-actions', grid);
+    element('h2', 'Actions', actions);
+    button('Démarrer la partie', () => mutate('mp_start'), actions);
+    return actions;
+  }
+  const waiting = block('mp-card mp-waiting', grid);
+  element('h2', 'En attente', waiting);
+  element('p', 'La partie n’a pas encore commencé.', waiting);
 }
 
 function playerName(player) {
@@ -229,41 +269,76 @@ function showQuestion(state, player) {
   }
 }
 
-function table(caption, columns, rows) {
-  const node = element('table', '');
-  element('caption', caption, node);
-  const heading = element('tr', '', element('thead', '', node));
-  columns.forEach((column) => { element('th', column, heading).scope = 'col'; });
-  const body = element('tbody', '', node);
-  rows.forEach((cells) => {
-    const row = element('tr', '', body);
-    cells.forEach((cell) => element('td', cell, row));
-  });
+function showRanking(ranking, parent) {
+  const card = block('mp-card', parent);
+  element('h2', 'Classement général', card);
+  const podium = element('ol', '', card);
+  podium.className = 'mp-podium';
+  const rest = element('ol', '', card);
+  rest.className = 'mp-ranking';
+  for (const [index, player] of ranking.entries()) {
+    const row = element('li', '', index < 3 ? podium : rest);
+    if (index < 3) row.className = 'mp-place-' + (index + 1);
+    element('span', player.rank, row).className = 'mp-rank';
+    element('strong', playerName(player), row);
+    element('span', player.score + ' pts', row);
+  }
+  if (!ranking.length) element('p', 'Aucun joueur classé.', card);
+}
+
+function showChart(bars, parent, percentage = false) {
+  const chart = element('ul', '', parent);
+  chart.className = percentage ? 'mp-chart mp-chart-percent' : 'mp-chart';
+  if (percentage) {
+    chart.tabIndex = 0;
+    chart.setAttribute('aria-label', 'Pourcentage de bonnes réponses par question');
+  }
+  const max = percentage ? 100 : Math.max(1, ...bars.map(({ count }) => count));
+  for (const { label, count, correct, detail } of bars) {
+    const bar = element('li', '', chart);
+    element('strong', label, bar);
+    const track = block('mp-track', bar);
+    const fill = block(correct ? 'mp-fill mp-correct' : 'mp-fill', track);
+    fill.style.setProperty('--height', (100 * count / max) + '%');
+    const value = element('span', count + (percentage ? '%' : ''), bar);
+    if (detail) value.title = detail;
+  }
 }
 
 function showResults(state) {
   const { result } = state;
   const finished = state.phase === 'finished';
+  const results = block('mp-dashboard');
+  showRanking(result.ranking, results);
+  const card = block('mp-card', results);
   if (!finished) {
     const choice = result.correct_choice;
-    element('p', 'Bonne réponse · ' + choice + ' · ' + state.question.choices[choice]);
-    table('Répartition des réponses', ['Choix', 'Réponses'], [
-      ...letters.map((letter) => [letter, result.distribution[letter]]), ['Sans réponse', result.unanswered],
-    ]);
-  }
-  table(finished ? 'Classement final' : 'Classement intermédiaire', ['Rang', 'Joueur', 'Points'],
-    result.ranking.map((player) => [player.rank, playerName(player), player.score]));
-  if (finished) {
+    element('h2', 'Répartition des réponses', card);
+    element('p', state.question.text, card);
+    element('p', 'Bonne réponse · ' + choice + ' · ' + state.question.choices[choice], card);
+    showChart(letters.map((letter) => ({
+      label: letter, count: result.distribution[letter], correct: letter === choice,
+    })), card);
+    element('p', 'Sans réponse · ' + result.unanswered, card);
+  } else {
+    element('h2', 'Réponses aux questions', card);
     const statistics = result.question_stats ?? [];
-    if (statistics.length) {
-      table('Statistiques par question', ['Question', 'Bonnes réponses', 'Réponses données', 'Sans réponse'], statistics.map(({ round, distribution, correct_choice, unanswered }) => [
-        round, distribution[correct_choice], Object.values(distribution).reduce((total, count) => total + count, 0), unanswered,
-      ]));
-    }
+    const bars = statistics.map(({ round, distribution, correct_choice, unanswered }) => {
+      const answered = Object.values(distribution).reduce((total, count) => total + count, 0);
+      const correct = distribution[correct_choice];
+      const total = answered + unanswered;
+      const count = total ? Math.round(100 * correct / total) : 0;
+      return {
+        label: 'Q' + round, count, correct: count >= 50,
+        detail: correct + ' bonnes réponses sur ' + answered + ' réponses données, ' + unanswered + ' sans réponse',
+      };
+    });
+    if (bars.length) showChart(bars, card, true);
+    else element('p', 'Aucune statistique disponible.', card);
   }
 }
 
-function showHostControls(state) {
+function showHostControls(state, parent) {
   if (state.mode === 'room' && state.phase !== 'finished') {
     button(projectionLink ? 'Rouvrir la projection' : 'Ouvrir la projection', async () => {
       const screen = window.open('about:blank', '_blank');
@@ -281,18 +356,18 @@ function showHostControls(state) {
       }
       if (projectionLink) screen.location.replace(projectionLink);
       else screen.close();
-    });
+    }, parent);
   }
   if (state.phase === 'results') {
     button(state.round === state.question_count ? 'Afficher le classement final' : 'Question suivante',
-      () => mutate('mp_next', { p_round: state.round }));
+      () => mutate('mp_next', { p_round: state.round }), parent);
   }
   button('Fermer la partie', async () => {
     if (window.confirm('Fermer la partie pour tous les participants ?') && await mutate('mp_close')) {
       localStorage.removeItem(resumeKey);
       location.assign(page());
     }
-  });
+  }, parent).className = 'mp-close';
 }
 
 function render(state, syncClock = true) {
@@ -311,20 +386,32 @@ function render(state, syncClock = true) {
   const pad = player && state.mode === 'room';
   document.body.classList.toggle('mp-pad', pad && state.phase !== 'lobby');
   document.querySelector('#navigation').hidden = projection || (pad && state.phase !== 'lobby');
-  if (state.phase === 'lobby') showLobby(state, host);
+  document.body.dataset.phase = state.phase;
+  const actions = state.phase === 'lobby' ? showLobby(state, host) : undefined;
   if (state.phase === 'question') {
     title.textContent = 'Question ' + state.round + ' / ' + state.question_count;
-    showQuestion(state, player);
-    if (player && state.answered) element('p', 'Réponse enregistrée.', content).setAttribute('role', 'status');
+    const progress = element('progress', '');
+    progress.max = state.question_count;
+    progress.value = state.round;
+    progress.setAttribute('aria-label', 'Progression dans la partie');
+    if (player && state.answered) {
+      const card = block('mp-card mp-confirmation');
+      element('span', '✓', card).setAttribute('aria-hidden', 'true');
+      element('h2', 'Réponse enregistrée.', card).setAttribute('role', 'status');
+      element('p', 'Vous ne pouvez plus changer votre réponse.', card);
+      if (state.question) element('p', state.question.text, card).className = 'mp-confirmed-question';
+      element('p', pad ? 'Suivez la partie sur l’écran de projection.' : 'En attente des autres joueurs…', card);
+    } else {
+      showQuestion(state, player);
+    }
   }
   if (state.phase === 'results' || state.phase === 'finished') {
-    title.textContent = state.phase === 'finished' ? 'Partie terminée' : (pad ? 'Manche terminée' : 'Correction · Question ' + state.round);
+    title.textContent = state.phase === 'finished' ? (pad ? 'Partie terminée' : 'Statistiques de la partie') : (pad ? 'Manche terminée' : 'Correction · Question ' + state.round);
     if (pad && state.phase === 'results') element('p', 'Attendez la suite sur l’écran de projection.');
     if (pad && state.phase === 'finished') element('p', 'Le classement est affiché sur la projection.');
-    if (!pad && state.phase === 'results' && state.question) showQuestion(state, false);
     if (!pad && state.result) showResults(state);
   }
-  if (host) showHostControls(state);
+  if (host) showHostControls(state, actions);
   if (projection && document.fullscreenEnabled) {
     button('Basculer en plein écran', async () => {
       try {
@@ -333,7 +420,7 @@ function render(state, syncClock = true) {
       } catch {
         feedback.textContent = 'Le navigateur n’a pas activé le plein écran.';
       }
-    });
+    }).className = 'mp-fullscreen';
   }
 }
 
