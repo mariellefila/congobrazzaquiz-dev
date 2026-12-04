@@ -36,8 +36,13 @@
   </template>
   <template id="code-form">
     <form>
-      <label>Code de la partie <input name="code" required pattern="[a-fA-F0-9]{10}" maxlength="10" autocapitalize="characters" spellcheck="false"></label>
-      <button>Continuer</button>
+      <label class="mp-code-field">
+        <span>Code de la partie</span>
+        <span class="mp-code-boxes" aria-hidden="true"></span>
+        <input name="code" required pattern="[a-fA-F0-9]{10}" maxlength="10" autocapitalize="characters" spellcheck="false" aria-describedby="code-help">
+      </label>
+      <p id="code-help">Le code de 10 caractères est fourni par l’animateur.</p>
+      <button>Rejoindre la partie</button>
     </form>
   </template>
   <template id="join-form">

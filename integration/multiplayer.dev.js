@@ -64,7 +64,7 @@ for (const mode of ['network', 'room']) {
       await host.page.getByRole('button', { name: 'Créer la partie' }).click();
       await host.page.waitForURL(/\?game=[0-9a-f-]+$/);
       gameId = new URL(host.page.url()).searchParams.get('game');
-      await expect(host.page.getByRole('heading', { name: 'Salon de la partie' })).toBeVisible();
+      await expect(host.page.getByRole('heading', { name: 'Ma partie à plusieurs' })).toBeVisible();
       await expect(host.page.locator('canvas')).toHaveJSProperty('width', 200);
       const joinPath = await host.page.getByRole('link', { name: 'Lien pour rejoindre' }).getAttribute('href');
       await host.page.screenshot({ path: testInfo.outputPath('animateur-salon.png') });
@@ -103,38 +103,52 @@ for (const mode of ['network', 'room']) {
         await player.page.goto(joinPath);
         await player.page.getByLabel('Pseudo').fill(`Test CON-6 ${index}`);
         await player.page.getByRole('button', { name: 'Rejoindre la partie' }).click();
-        await expect(player.page.getByText('En attente de l’animateur.')).toBeVisible();
+        await expect(player.page.getByText('En attente du lancement de la partie par l’animateur.')).toBeVisible();
       }
-      await expect(players[0].getByRole('heading', { name: `Participants (${total})` })).toBeVisible();
-      await host.page.getByRole('button', { name: 'Démarrer' }).click();
+      await expect(players[0].getByRole('heading', { name: `Joueurs dans la partie (${total})` })).toBeVisible();
+      await host.page.getByRole('button', { name: 'Démarrer la partie' }).click();
       const player = players[0];
       await expect(player.locator('[data-answer]')).toHaveCount(4);
       if (mode === 'room') {
-        await expect(player.locator('[data-answer="A"]')).toHaveText('A');
+        await expect(player.locator('[data-answer]')).toHaveText(['A', 'B', 'C', 'D']);
         await expect(player.locator('h2')).toHaveCount(0);
-        await expect(screen.locator('.mp-choices p')).toHaveCount(4);
+        await expect(screen.locator('.mp-choices p')).toHaveText([/^A · .+/, /^B · .+/, /^C · .+/, /^D · .+/]);
         await expect(screen.locator('[data-answer]')).toHaveCount(0);
         await screen.screenshot({ path: testInfo.outputPath('projection-question.png') });
       } else {
-        await expect(player.locator('[data-answer="A"]')).toHaveText(/^A · .+/);
+        await expect(player.locator('[data-answer]')).toHaveText([/^A · .+/, /^B · .+/, /^C · .+/, /^D · .+/]);
       }
+      const visibleChoices = await (screen ? screen.locator('.mp-choices p') : player.locator('[data-answer]')).allTextContents();
       expect(await player.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
       await player.screenshot({ path: testInfo.outputPath('joueur-question.png') });
       for (const page of players) {
         await page.locator('[data-answer="A"]').click();
         await expect(page.getByText('Réponse enregistrée.', { exact: true })).toBeVisible();
-        await expect(page.locator('[data-answer="B"]')).toBeDisabled();
+        await expect(page.locator('[data-answer]')).toHaveCount(0);
       }
       await expect(host.page.getByText('Répartition des réponses')).toHaveCount(0);
       await player.reload();
       await expect(player.getByText('Réponse enregistrée.', { exact: true })).toBeVisible();
       await expect(host.page.getByText('Répartition des réponses')).toBeVisible({ timeout: 50_000 });
-      if (screen) await expect(screen.getByText('Répartition des réponses')).toBeVisible();
+      for (const page of [host.page, screen ?? player]) {
+        const bars = page.locator('.mp-chart li');
+        await expect(bars).toHaveCount(4);
+        for (const [index, choice] of visibleChoices.entries()) {
+          await expect(bars.nth(index).locator('strong')).toHaveText(choice[0]);
+          await expect(bars.nth(index).locator('.mp-chart-choice')).toBeVisible();
+          await expect(bars.nth(index).locator('.mp-chart-choice')).toHaveText(choice.slice(4));
+        }
+      }
+      if (screen) {
+        await expect(player.getByRole('heading', { name: 'Manche terminée' })).toBeVisible();
+        await expect(player.locator('#content')).toHaveText('Attendez la suite sur l’écran de projection.');
+        await screen.screenshot({ path: testInfo.outputPath('projection-correction.png') });
+      }
       await host.page.screenshot({ path: testInfo.outputPath('animateur-correction.png') });
       await host.page.getByRole('button', { name: 'Afficher le classement final' }).click();
       const results = screen ?? player;
-      await expect(results.getByText('Classement final', { exact: true })).toBeVisible();
-      await expect(results.getByText('Statistiques par question')).toBeVisible();
+      await expect(results.getByText('Classement général', { exact: true })).toBeVisible();
+      await expect(results.getByText('Réponses aux questions')).toBeVisible();
       await results.screenshot({ path: testInfo.outputPath('classement-final.png') });
     } finally {
       try {
