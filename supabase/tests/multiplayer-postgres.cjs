@@ -58,7 +58,10 @@ async function run() {
     insert into public.categories (id,name,slug) values ('con5','CON-5 test','con5');
     insert into public.questions (id,category_id,question,options,answer) values
       ('con5-1','con5','Test one','["one","two","three","four"]','one'),
-      ('con5-2','con5','Test two','["one","two","three","four"]','two'),
+      ('con5-2','con5','Test two',to_jsonb('["one","two","three","four"]'::text),'two'),
+      ('con5-bad-json','con5','Invalid serialized JSON',to_jsonb('["one",'::text),'one'),
+      ('con5-duplicate','con5','Duplicate options',to_jsonb('["one","two","two","four"]'::text),'one'),
+      ('con5-no-answer','con5','Missing answer',to_jsonb('["one","two","three","four"]'::text),'five'),
       ('con5-bad','con5','Malformed options','{}','two');
   `);
   for (const file of files.filter(file => file !== baseline && !file.endsWith('_storage.sql')).sort()) {
