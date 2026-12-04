@@ -106,18 +106,19 @@ for (const mode of ['network', 'room']) {
         await expect(player.page.getByText('En attente du lancement de la partie par l’animateur.')).toBeVisible();
       }
       await expect(players[0].getByRole('heading', { name: `Joueurs dans la partie (${total})` })).toBeVisible();
-      await host.page.getByRole('button', { name: 'Démarrer' }).click();
+      await host.page.getByRole('button', { name: 'Démarrer la partie' }).click();
       const player = players[0];
       await expect(player.locator('[data-answer]')).toHaveCount(4);
       if (mode === 'room') {
-        await expect(player.locator('[data-answer="A"]')).toHaveText('A');
+        await expect(player.locator('[data-answer]')).toHaveText(['A', 'B', 'C', 'D']);
         await expect(player.locator('h2')).toHaveCount(0);
-        await expect(screen.locator('.mp-choices p')).toHaveCount(4);
+        await expect(screen.locator('.mp-choices p')).toHaveText([/^A · .+/, /^B · .+/, /^C · .+/, /^D · .+/]);
         await expect(screen.locator('[data-answer]')).toHaveCount(0);
         await screen.screenshot({ path: testInfo.outputPath('projection-question.png') });
       } else {
-        await expect(player.locator('[data-answer="A"]')).toHaveText(/^A · .+/);
+        await expect(player.locator('[data-answer]')).toHaveText([/^A · .+/, /^B · .+/, /^C · .+/, /^D · .+/]);
       }
+      const visibleChoices = await (screen ? screen.locator('.mp-choices p') : player.locator('[data-answer]')).allTextContents();
       expect(await player.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
       await player.screenshot({ path: testInfo.outputPath('joueur-question.png') });
       for (const page of players) {
@@ -129,7 +130,20 @@ for (const mode of ['network', 'room']) {
       await player.reload();
       await expect(player.getByText('Réponse enregistrée.', { exact: true })).toBeVisible();
       await expect(host.page.getByText('Répartition des réponses')).toBeVisible({ timeout: 50_000 });
-      if (screen) await expect(screen.getByText('Répartition des réponses')).toBeVisible();
+      for (const page of [host.page, screen ?? player]) {
+        const bars = page.locator('.mp-chart li');
+        await expect(bars).toHaveCount(4);
+        for (const [index, choice] of visibleChoices.entries()) {
+          await expect(bars.nth(index).locator('strong')).toHaveText(choice[0]);
+          await expect(bars.nth(index).locator('.mp-chart-choice')).toBeVisible();
+          await expect(bars.nth(index).locator('.mp-chart-choice')).toHaveText(choice.slice(4));
+        }
+      }
+      if (screen) {
+        await expect(player.getByRole('heading', { name: 'Manche terminée' })).toBeVisible();
+        await expect(player.locator('#content')).toHaveText('Attendez la suite sur l’écran de projection.');
+        await screen.screenshot({ path: testInfo.outputPath('projection-correction.png') });
+      }
       await host.page.screenshot({ path: testInfo.outputPath('animateur-correction.png') });
       await host.page.getByRole('button', { name: 'Afficher le classement final' }).click();
       const results = screen ?? player;

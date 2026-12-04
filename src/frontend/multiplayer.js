@@ -294,13 +294,14 @@ function showChart(bars, parent, percentage = false) {
     chart.setAttribute('aria-label', 'Pourcentage de bonnes réponses par question');
   }
   const max = percentage ? 100 : Math.max(1, ...bars.map(({ count }) => count));
-  for (const { label, count, correct, detail } of bars) {
+  for (const { label, choiceText, count, correct, detail } of bars) {
     const bar = element('li', '', chart);
     element('strong', label, bar);
     const track = block('mp-track', bar);
     const fill = block(correct ? 'mp-fill mp-correct' : 'mp-fill', track);
     fill.style.setProperty('--height', (100 * count / max) + '%');
     const value = element('span', count + (percentage ? '%' : ''), bar);
+    if (choiceText) element('span', choiceText, bar).className = 'mp-chart-choice';
     if (detail) value.title = detail;
   }
 }
@@ -317,7 +318,10 @@ function showResults(state) {
     element('p', state.question.text, card);
     element('p', 'Bonne réponse · ' + choice + ' · ' + state.question.choices[choice], card);
     showChart(letters.map((letter) => ({
-      label: letter, count: result.distribution[letter], correct: letter === choice,
+      label: letter,
+      choiceText: state.question.choices[letter],
+      count: result.distribution[letter],
+      correct: letter === choice,
     })), card);
     element('p', 'Sans réponse · ' + result.unanswered, card);
   } else {
