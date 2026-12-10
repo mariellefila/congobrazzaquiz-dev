@@ -6030,3 +6030,41 @@ body.solo-result-mode .solo-result-share img {
     gap: 11px;
   }
 }
+
+.solo-share-form:not([hidden]),
+.solo-share-ready:not([hidden]) {
+  display: grid;
+  gap: .75rem;
+  justify-items: start;
+  max-width: 32rem;
+  margin: 1rem auto;
+  text-align: left;
+}
+
+.solo-share-form label,
+.solo-share-ready label {
+  width: 100%;
+}
+
+.solo-share-form input:not([type="checkbox"]),
+.solo-share-ready input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: .5rem;
+}
+
+.solo-share-form button,
+.solo-share-ready button,
+.solo-share-ready a {
+  padding: .45rem .7rem;
+}
+
+.solo-share-ready img {
+  width: 100%;
+  height: auto;
+  border-radius: .75rem;
+}
+
+.solo-share-status:empty {
+  display: none;
+}
