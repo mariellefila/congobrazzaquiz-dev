@@ -65,7 +65,7 @@ if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
 
 const normalizedSupabaseUrl = normalizeSupabaseUrl(SUPABASE_URL);
 
-const fileContent = `// Auto-generated file for local runtime configuration.\n// Do not commit this file.\nwindow.SUPABASE_URL = ${JSON.stringify(normalizedSupabaseUrl)};\nwindow.SUPABASE_ANON_KEY = ${JSON.stringify(SUPABASE_ANON_KEY)};\n`;
+const fileContent = `// Auto-generated file for local runtime configuration.\n// Do not commit this file.\nwindow.SUPABASE_URL = ${JSON.stringify(normalizedSupabaseUrl)};\nwindow.SUPABASE_ANON_KEY = ${JSON.stringify(SUPABASE_ANON_KEY)};\nwindow.CBQ_SHARE_ORIGIN = ${JSON.stringify(process.env.CBQ_SHARE_ORIGIN || "")};\n`;
 
 fs.writeFileSync(outputPath, fileContent, 'utf8');
 console.log('supabase-config.js generated successfully.');
