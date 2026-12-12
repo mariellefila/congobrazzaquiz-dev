@@ -20,7 +20,7 @@ pointent vers le même PNG versionné. Incrémenter `currentImageFile` à chaque
 changement visuel pour renouveler la clé de cache des plateformes sociales.
 
 Construire l’image depuis la racine du dépôt avec `docker build -f supabase/share-server/Dockerfile .`. Le manifeste utilise une image locale
-`cbq-share-dev:sqlite-graphics-v3` importée dans le containerd de `konektag-core`.
+`cbq-share-dev:sqlite-graphics-v4` importée dans le containerd de `konektag-core`.
 Pour une mise à jour, importer une image avec un nouveau tag et mettre à jour
 le manifeste en conservant le PVC existant. Le front DEV doit publier
 `CBQ_SHARE_ORIGIN=https://share-dev.congobrazza-quiz.com`.

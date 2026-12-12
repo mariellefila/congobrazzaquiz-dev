@@ -7,7 +7,7 @@ const quizOrigin = 'https://dev.congobrazza-quiz.com';
 const quizUrl = quizOrigin + '/';
 const { CBQ_SHARE_ORIGIN, CBQ_SHARE_DB = 'shares.sqlite', PORT = '8080' } = process.env;
 // Bump this filename when the artwork changes to give social caches a new URL.
-const currentImageFile = 'score-v3.png';
+const currentImageFile = 'score-v4.png';
 const shareOrigin = new URL(CBQ_SHARE_ORIGIN);
 if (CBQ_SHARE_ORIGIN !== shareOrigin.origin || shareOrigin.protocol !== 'https:') {
   throw new Error('Configurer une origine HTTPS de partage.');
@@ -149,7 +149,7 @@ createServer(async (request, response) => {
     const result = lookup.get(token);
     if (!result) return send(404, 'Résultat introuvable.');
     if (imagePath) {
-      return send(200, request.method === 'HEAD' ? undefined : scoreImage(result), 'image/png', {
+      return send(200, request.method === 'HEAD' ? undefined : await scoreImage(result), 'image/png', {
         'Access-Control-Allow-Origin': quizOrigin,
       });
     }

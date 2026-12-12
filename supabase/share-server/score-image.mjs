@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Resvg } from '@resvg/resvg-js';
-import { PNG } from 'pngjs';
+import sharp from 'sharp';
 
 export const width = 1200;
 export const height = 630;
@@ -9,7 +9,6 @@ export const height = 630;
 const local = (file) => readFileSync(new URL(file, import.meta.url));
 const data = (type, buffer) => `data:image/${type};base64,${buffer.toString('base64')}`;
 const squareBackground = data('jpeg', local('./graphics/square-background.jpg'));
-const panorama = data('jpeg', local('../../images/brand/brazzaville-pont.jpg'));
 const svgOptions = {
   font: {
     loadSystemFonts: false,
@@ -23,9 +22,6 @@ const rasterAsset = (path, size) => data('png', new Resvg(local(path), {
 }).render().asPng());
 
 const asset = (directory, file) => `../../rebuild/${directory}/${file.normalize('NFD')}`;
-const logo = rasterAsset('../../images/brand/logo-cbq.svg', 480);
-const leftLaurel = rasterAsset(asset('résultat', 'laurier-gauche.svg'), 256);
-const rightLaurel = rasterAsset(asset('résultat', 'laurier-droite.svg'), 256);
 const categoryFiles = {
   geographie: 'Géographie.svg',
   histoire: 'Histoire.svg',
@@ -55,12 +51,12 @@ function escape(text) {
   })[char]);
 }
 
-function image(href, x, y, w, h, fit = 'xMidYMid meet') {
-  return `<image href="${href}" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="${fit}"/>`;
+function image(href, x, y, w, h) {
+  return `<image href="${href}" x="${x}" y="${y}" width="${w}" height="${h}"/>`;
 }
 
-function text(value, x, y, size, { color = '#fff', anchor = 'middle', italic = false, regular = false } = {}) {
-  const properties = `x="${x}" font-size="${size}" text-anchor="${anchor}" font-weight="${regular ? 400 : 700}"${italic ? ' font-style="italic"' : ''}`;
+function text(value, x, y, size, { color = '#fff', anchor = 'middle', italic = false } = {}) {
+  const properties = `x="${x}" font-size="${size}" text-anchor="${anchor}" font-weight="700"${italic ? ' font-style="italic"' : ''}`;
   return `<text ${properties} y="${y + 3}" fill="#071328" opacity=".85">${escape(value)}</text>
     <text ${properties} y="${y}" fill="${color}">${escape(value)}</text>`;
 }
@@ -99,24 +95,13 @@ const definitions = `<defs>
     <stop stop-color="#fffab4"/><stop offset=".48" stop-color="#fff14b"/>
     <stop offset=".6" stop-color="#ffc400"/><stop offset=".93" stop-color="#fff06b"/>
   </linearGradient>
-  <linearGradient id="red" x2="0" y2="1">
-    <stop stop-color="#ba1905"/><stop offset=".55" stop-color="#660500"/><stop offset="1" stop-color="#b31d00"/>
+  <linearGradient id="edge-shade">
+    <stop stop-color="#03152d" stop-opacity=".5"/><stop offset=".5" stop-color="#03152d" stop-opacity=".12"/>
+    <stop offset="1" stop-color="#03152d" stop-opacity=".5"/>
   </linearGradient>
-  <linearGradient id="green" x2="0" y2="1">
-    <stop stop-color="#37aa0d"/><stop offset=".5" stop-color="#006b16"/><stop offset="1" stop-color="#06461b"/>
-  </linearGradient>
-  <linearGradient id="shade" x2=".85" y2="1">
-    <stop stop-color="#062450" stop-opacity=".36"/><stop offset=".54" stop-color="#061c3f" stop-opacity=".74"/>
-    <stop offset="1" stop-color="#071831" stop-opacity=".95"/>
-  </linearGradient>
+  <filter id="backdrop-blur"><feGaussianBlur stdDeviation="13"/></filter>
   <filter id="category-ink"><feColorMatrix values="0 0 0 0 1  0 0 0 0 .95  0 0 0 0 .78  0 0 0 3 0"/></filter>
-  <filter id="glow"><feGaussianBlur stdDeviation="7"/></filter>
 </defs>`;
-
-function panel(x, y, w, h, radius, fill, border) {
-  return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${radius}" fill="none" stroke="${border}" stroke-width="9" filter="url(#glow)"/>
-    <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${radius}" fill="${fill}" stroke="${border}" stroke-width="3"/>`;
-}
 
 function scoreText(score, x, y, size) {
   const properties = `x="${x}" text-anchor="middle" font-weight="700" font-size="${size}"`;
@@ -133,55 +118,34 @@ function square(result, score, duration) {
     + text(duration, 988, 983, 59, { anchor: 'start', italic: true });
 }
 
-function landscape(result, score, duration) {
-  return image(panorama, 0, 0, width, height, 'xMidYMid slice')
-    + `<rect width="${width}" height="${height}" fill="url(#shade)"/>
-      <path d="M0 591Q96 602 166 630H0Z M1200 575Q1104 602 1024 630H1200Z" fill="#00943c"/>
-      <path d="M0 606Q88 613 134 630H0Z M1200 593Q1120 614 1060 630H1200Z" fill="#ffdf19"/>
-      <path d="M0 620L72 630H0Z M1200 613L1115 630H1200Z" fill="#e41e26"/>
-      <path d="M30 90Q144 23 392 18M860 603Q1035 607 1170 557" stroke="#ffd04a" stroke-width="3" fill="none" filter="url(#glow)"/>
-      <path d="M30 90Q144 23 392 18M860 603Q1035 607 1170 557" stroke="#ffe075" stroke-width="1.5" fill="none"/>`
-    + image(logo, 82, 36, 349, 349)
-    + text('Feras-tu mieux ?', 255, 415, 42, { italic: true })
-    + panel(69, 444, 373, 72, 36, 'url(#green)', '#ffe04f')
-    + '<path d="M91 465v28l24-14z" fill="#fff"/>'
-    + text('Relève le défi !', 277, 492, 36, { italic: true })
-    + text('www.congobrazza-quiz.com', 256, 558, 25)
-    + playerName(result.first_name, { x: 831, y: 112, size: 70, maxWidth: 559, lineHeight: 40 })
-    + text('a obtenu', 831, 156, 37, { regular: true })
-    + image(leftLaurel, 484, 180, 214, 230)
-    + image(rightLaurel, 962, 180, 214, 230)
-    + panel(620, 180, 422, 160, 79, 'url(#red)', '#ffd94d')
-    + scoreText(score, 831, 299, fit(score, 127, 480))
-    + panel(580, 364, 502, 69, 34, 'url(#red)', '#ffd94d')
-    + categoryBadge(result, { center: 831, y: 413, iconSize: 76, maxWidth: 457, fontSize: 44 })
-    + panel(519, 460, 292, 108, 24, '#082a56', '#54e3ff')
-    + panel(849, 460, 307, 108, 24, '#082a56', '#ffe05c')
-    + `<circle cx="566" cy="514" r="26" fill="#0b870d" stroke="#a2e945" stroke-width="3"/>
-      <path d="m554 514 8 8 17-18" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
-      <circle cx="896" cy="514" r="22" fill="none" stroke="#ffdc28" stroke-width="4"/>
-      <path d="M896 492v-10m-7 0h14m-7 32 10-10" stroke="#ffdc28" stroke-width="4" stroke-linecap="round"/>`
-    + text(score, 609, 512, 38, { anchor: 'start', italic: true })
-    + text('Bonnes réponses', 609, 543, 20, { anchor: 'start', regular: true })
-    + text(duration, 941, 509, 36, { anchor: 'start', italic: true })
-    + text('Temps moyen', 941, 535, 20, { anchor: 'start', regular: true })
-    + text('par question', 941, 557, 20, { anchor: 'start', regular: true });
+function landscape(card) {
+  const scale = height / 1536;
+  const left = (width - height) / 2;
+  return `<rect width="${width}" height="${height}" fill="#072951"/>
+    <g filter="url(#backdrop-blur)">
+      <g transform="translate(${left} 0) scale(-3 1)">${image(squareBackground, 0, 0, height, height)}</g>
+      <g transform="translate(${width - left + height * 3} 0) scale(-3 1)">${image(squareBackground, 0, 0, height, height)}</g>
+    </g>
+    <rect width="${width}" height="${height}" fill="url(#edge-shade)"/>
+    <g transform="translate(${left} 0) scale(${scale})">${card}</g>`;
 }
 
 const numberFormat = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
-export function scoreImage(result, { format = 'og' } = {}) {
+export async function scoreImage(result, { format = 'og' } = {}) {
   const score = `${result.correct}/${result.total}`;
   const duration = Number.isFinite(result.average_seconds) ? `${numberFormat.format(result.average_seconds)} s` : '—';
   const isSquare = format === 'square';
   const viewBox = isSquare ? '0 0 1536 1536' : `0 0 ${width} ${height}`;
-  const artwork = isSquare ? square(result, score, duration) : landscape(result, score, duration);
+  const card = square(result, score, duration);
+  const artwork = isSquare ? card : landscape(card);
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${isSquare ? width : height}" viewBox="${viewBox}" font-family="DejaVu Sans">${definitions}${artwork}</svg>`;
   const rendered = new Resvg(svg, svgOptions).render();
   if (isSquare) return rendered.asPng();
 
-  // The Open Graph artwork is opaque. Encode RGB without losing image data.
-  return PNG.sync.write({
-    width, height, data: Buffer.from(rendered.pixels),
-  }, { colorType: 2 });
+  // Keep the 1200 × 630 PNG within WhatsApp's thumbnail size budget.
+  return sharp(rendered.pixels, { raw: { width, height, channels: 4 } })
+    .removeAlpha()
+    .png({ palette: true, colours: 256, dither: 0.65, effort: 5 })
+    .toBuffer();
 }
