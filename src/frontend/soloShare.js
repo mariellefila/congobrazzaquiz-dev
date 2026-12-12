@@ -1,6 +1,5 @@
 import { recordSoloGame } from '../api/playerProfile.js';
 import { getSupabase, isSupabaseInitialized } from '../lib/supabaseClient.js';
-import { renderSoloShareCard } from './soloShareCard.js';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -32,7 +31,7 @@ function getShareOrigin() {
   }
 }
 
-export function bindSoloShare(container, result, category, emoji) {
+export function bindSoloShare(container, result, category) {
   const controls = container.querySelector('.solo-result-share');
   controls.insertAdjacentHTML('afterend', `
     <form class="solo-share-form" hidden>
@@ -149,11 +148,9 @@ export function bindSoloShare(container, result, category, emoji) {
       showActions();
       (channel === 'native' ? (native.hidden ? link : native) : platform).focus();
 
-      const png = await renderSoloShareCard({
-        displayName: firstName, category, emoji,
-        correctAnswers: result.correctAnswers ?? result.score, total: result.total,
-        averageTimeSeconds: result.averageTimeSeconds,
-      });
+      const image = await fetch(publicImage.href);
+      if (!image.ok || image.headers.get('Content-Type') !== 'image/png') throw new Error('Image de partage indisponible');
+      const png = await image.blob();
       if (!controls.isConnected) return;
       file = new File([png], 'score-cbq.png', { type: 'image/png' });
       if (navigator.canShare?.({ url: shareUrl, files: [file] })) {

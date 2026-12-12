@@ -366,7 +366,6 @@ function showFinalScore() {
   timerP.textContent = '';
   const result = quizApi.getResult();
   void persistSoloGame(result, currentCategorySlug, currentCategory);
-  const badgeCategory = currentCategory === 'Droit et Société' ? 'Droit & société' : currentCategory;
   const averageTime = result.averageTimeSeconds.toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
   quizDiv.innerHTML = `
@@ -408,7 +407,7 @@ function showFinalScore() {
     </div>`;
   scoreP.textContent = '';
 
-  bindSoloShare(quizDiv, result, currentCategory, categoryMetadata[badgeCategory]?.emoji);
+  bindSoloShare(quizDiv, result, currentCategory);
   quizDiv.querySelector('[data-result-replay]').addEventListener('click', () => startQuiz(currentCategorySlug));
   quizDiv.querySelector('[data-result-category]').addEventListener('click', renderMenu);
   if (window.initAdCarousels) window.initAdCarousels();

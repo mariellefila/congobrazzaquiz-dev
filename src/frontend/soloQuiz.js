@@ -274,7 +274,7 @@ function showFinalScore() {
     </div>`;
   scoreEl.textContent = '';
 
-  bindSoloShare(quizEl, result, currentCategory, categoryMetadata[badgeCategory]);
+  bindSoloShare(quizEl, result, currentCategory);
   quizEl.querySelector('[data-result-replay]').addEventListener('click', () => startSoloQuiz(currentCategorySlug));
   quizEl.querySelector('[data-result-category]').addEventListener('click', resetSoloQuizView);
   if (window.initAdCarousels) window.initAdCarousels();

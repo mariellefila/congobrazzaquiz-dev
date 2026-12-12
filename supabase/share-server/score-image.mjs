@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Resvg } from '@resvg/resvg-js';
+import { PNG } from 'pngjs';
 
 export const width = 1200;
 export const height = 630;
@@ -176,5 +177,11 @@ export function scoreImage(result, { format = 'og' } = {}) {
   const viewBox = isSquare ? '0 0 1536 1536' : `0 0 ${width} ${height}`;
   const artwork = isSquare ? square(result, score, duration) : landscape(result, score, duration);
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${isSquare ? width : height}" viewBox="${viewBox}" font-family="DejaVu Sans">${definitions}${artwork}</svg>`;
-  return new Resvg(svg, svgOptions).render().asPng();
+  const rendered = new Resvg(svg, svgOptions).render();
+  if (isSquare) return rendered.asPng();
+
+  // The Open Graph artwork is opaque. Encode RGB without losing image data.
+  return PNG.sync.write({
+    width, height, data: Buffer.from(rendered.pixels),
+  }, { colorType: 2 });
 }

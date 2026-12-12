@@ -6,6 +6,8 @@ import { scoreImage, width, height } from './score-image.mjs';
 const quizOrigin = 'https://dev.congobrazza-quiz.com';
 const quizUrl = quizOrigin + '/';
 const { CBQ_SHARE_ORIGIN, CBQ_SHARE_DB = 'shares.sqlite', PORT = '8080' } = process.env;
+// Bump this filename when the artwork changes to give social caches a new URL.
+const currentImageFile = 'score-v3.png';
 const shareOrigin = new URL(CBQ_SHARE_ORIGIN);
 if (CBQ_SHARE_ORIGIN !== shareOrigin.origin || shareOrigin.protocol !== 'https:') {
   throw new Error('Configurer une origine HTTPS de partage.');
@@ -79,6 +81,7 @@ function html(result, page, image) {
 <meta property="og:type" content="website">
 <meta property="og:locale" content="fr_CG">
 <meta property="og:image" content="${escape(image)}">
+<meta property="og:image:secure_url" content="${escape(image)}">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="${width}">
 <meta property="og:image:height" content="${height}">
@@ -100,7 +103,7 @@ function html(result, page, image) {
 </html>`;
 }
 
-const route = /^\/r\/([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})(\/score\.png)?$/;
+const route = /^\/r\/([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})(?:\/(score\.png|score-v[1-9]\d*\.png))?$/;
 createServer(async (request, response) => {
   function send(status, body, type = 'text/plain; charset=utf-8', extra = {}) {
     response.writeHead(status, { ...headers, ...extra, 'Content-Type': type });
@@ -140,13 +143,15 @@ createServer(async (request, response) => {
 
   const [, token, imagePath] = match;
   const page = `${shareOrigin.origin}/r/${token}`;
-  const image = `${page}/score.png`;
+  const image = `${page}/${currentImageFile}`;
 
   try {
     const result = lookup.get(token);
     if (!result) return send(404, 'Résultat introuvable.');
     if (imagePath) {
-      return send(200, request.method === 'HEAD' ? undefined : scoreImage(result), 'image/png');
+      return send(200, request.method === 'HEAD' ? undefined : scoreImage(result), 'image/png', {
+        'Access-Control-Allow-Origin': quizOrigin,
+      });
     }
     return send(200, html(result, page, image), 'text/html; charset=utf-8');
   } catch {

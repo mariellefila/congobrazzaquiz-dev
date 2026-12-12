@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 
 const origin = 'https://share-dev.congobrazza-quiz.com';
 const quiz = 'https://dev.congobrazza-quiz.com';
@@ -6,22 +7,45 @@ const page = new URL(process.argv[2]);
 assert.equal(page.origin, origin);
 assert.match(page.pathname, /^\/r\/[0-9a-f-]{36}$/);
 
-const headers = { 'User-Agent': 'facebookexternalhit/1.1' };
-const response = await fetch(page, { headers, redirect: 'error' });
-assert.equal(response.status, 200);
-assert.match(response.headers.get('content-type'), /text\/html/);
-const html = await response.text();
-assert.ok(html.includes(`property="og:url" content="${page.href}"`));
-assert.ok(html.includes(`href="${quiz}/"`));
-assert.match(html, /property="og:title" content="[^"]+ a obtenu \d+\/\d+/);
-assert.match(html, /property="og:description" content="[^"]+Feras-tu mieux/);
+let expectedImage;
+for (const agent of ['Mozilla/5.0', 'facebookexternalhit/1.1', 'WhatsApp/2.2236.3 N']) {
+  const options = { headers: { 'User-Agent': agent }, redirect: 'error' };
+  const response = await fetch(page, options);
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get('content-type'), /text\/html/);
+  const html = await response.text();
+  const property = (name) => [...html.matchAll(/<meta property="([^"]+)" content="([^"]*)">/g)]
+    .find(([, key]) => key === name)?.[2];
 
-const imageURL = `${page.href}/score.png`;
-assert.ok(html.includes(`property="og:image" content="${imageURL}"`));
-const image = await fetch(imageURL, { headers, redirect: 'error' });
-assert.equal(image.status, 200);
-assert.equal(image.headers.get('content-type'), 'image/png');
-const png = Buffer.from(await image.arrayBuffer());
-assert.equal(png.readUInt32BE(16), 1200);
-assert.equal(png.readUInt32BE(20), 630);
-console.log('HTML Open Graph et PNG public 1200 × 630 vérifiés.');
+  assert.equal(property('og:url'), page.href);
+  assert.ok(html.includes(`href="${quiz}/"`));
+  assert.match(property('og:title'), / a obtenu \d+\/\d+/);
+  assert.match(property('og:description'), /Feras-tu mieux/);
+  const imageURL = property('og:image');
+  const imagePath = new URL(imageURL);
+  assert.equal(imagePath.origin, page.origin);
+  assert.equal(imagePath.pathname.slice(0, page.pathname.length + 1), page.pathname + '/');
+  assert.match(imagePath.pathname.split('/').at(-1), /^score-v[1-9]\d*\.png$/);
+  assert.equal(property('og:image:secure_url'), imageURL);
+  assert.equal(property('og:image:type'), 'image/png');
+  assert.equal(property('og:image:width'), '1200');
+  assert.equal(property('og:image:height'), '630');
+  const alt = property('og:image:alt');
+  assert.match(alt, /^Score de .+ à Congo Brazza Quiz\s*:\s*\d+\/\d+$/);
+  assert.ok(html.includes(`<img src="${imageURL}" alt="${alt}" width="1200" height="630">`));
+
+  const responsePNG = await fetch(imageURL, options);
+  assert.equal(responsePNG.status, 200);
+  assert.equal(responsePNG.headers.get('content-type'), 'image/png');
+  const png = Buffer.from(await responsePNG.arrayBuffer());
+  assert.ok(png.length < 600_000, `PNG trop lourd pour WhatsApp : ${png.length} octets`);
+  assert.equal(png.readUInt32BE(16), 1200);
+  assert.equal(png.readUInt32BE(20), 630);
+  expectedImage ??= png;
+  assert.ok(expectedImage.equals(png), `PNG différent pour ${agent}`);
+  console.log(`${agent} | ${imageURL} | SHA-256 ${createHash('sha256').update(png).digest('hex')}`);
+}
+
+const legacy = await fetch(`${page.href}/score.png`, { redirect: 'error' });
+assert.equal(legacy.status, 200);
+assert.ok(expectedImage.equals(Buffer.from(await legacy.arrayBuffer())), 'Le PNG historique diffère.');
