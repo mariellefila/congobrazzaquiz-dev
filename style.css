@@ -4173,7 +4173,8 @@ body.solo-result-mode .solo-quiz-topbar {
 }
 
 body.solo-result-mode .category-modal-overlay {
-  align-items: center;
+  align-items: flex-start;
+  overflow: auto;
   justify-content: center;
   padding: 24px;
   background: rgba(15, 23, 42, 0.72);
@@ -4184,7 +4185,8 @@ body.solo-result-mode .category-modal {
   width: min(1110px, calc(100vw - 64px));
   height: auto;
   min-height: 0;
-  max-height: calc(100vh - 48px);
+  max-height: none;
+  margin: auto;
   padding: 0;
   overflow: visible;
   border: 0;
@@ -4208,7 +4210,6 @@ body.solo-result-mode .solo-quiz-card #soloQuiz {
 @media (min-width: 751px) {
   body.solo-result-mode .category-modal {
     width: min(1110px, calc(100vw - 64px));
-    max-height: calc(100vh - 48px);
   }
 
   body.solo-result-mode .solo-result-stats,
@@ -4410,7 +4411,6 @@ body.solo-result-mode .solo-result-share img {
 @media (max-width: 767px) {
   body.solo-result-mode .category-modal {
     width: min(94vw, 480px);
-    max-height: 94vh;
   }
 
   body.solo-result-mode .solo-quiz-card {
