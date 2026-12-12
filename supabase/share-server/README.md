@@ -17,8 +17,8 @@ Le HTML renvoie les métadonnées Open Graph et le PNG affiche le score en
 1200 × 630. Le navigateur peut aussi télécharger la carte locale du jeu.
 Les réponses ne sont pas indexables.
 
-Construire l’image depuis ce dossier. Le manifeste utilise une image locale
-`cbq-share-dev:sqlite-v1` importée dans le containerd de `konektag-core`.
+Construire l’image depuis la racine du dépôt avec `docker build -f supabase/share-server/Dockerfile .`. Le manifeste utilise une image locale
+`cbq-share-dev:sqlite-graphics-v1` importée dans le containerd de `konektag-core`.
 Pour une mise à jour, importer une image avec un nouveau tag et mettre à jour
 le manifeste en conservant le PVC existant. Le front DEV doit publier
 `CBQ_SHARE_ORIGIN=https://share-dev.congobrazza-quiz.com`.

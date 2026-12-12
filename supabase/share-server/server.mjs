@@ -146,7 +146,7 @@ createServer(async (request, response) => {
     const result = lookup.get(token);
     if (!result) return send(404, 'Résultat introuvable.');
     if (imagePath) {
-      return send(200, request.method === 'HEAD' ? undefined : scoreImage(result.correct, result.total), 'image/png');
+      return send(200, request.method === 'HEAD' ? undefined : scoreImage(result), 'image/png');
     }
     return send(200, html(result, page, image), 'text/html; charset=utf-8');
   } catch {
