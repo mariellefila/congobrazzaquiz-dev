@@ -1,15 +1,14 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { createServer } from 'node:http';
-import { scoreImage, width, height, portraitWidth, portraitHeight } from './score-image.mjs';
+import { formatAverageTime, scoreImage, width, height } from './score-image.mjs';
 
 const quizOrigin = 'https://dev.congobrazza-quiz.com';
 const quizUrl = quizOrigin + '/';
 const { CBQ_SHARE_ORIGIN, CBQ_SHARE_DB = 'shares.sqlite', PORT = '8080' } = process.env;
 // Bump this filename when the artwork changes to give social caches a new URL.
-const imageVersion = 5;
+const imageVersion = 6;
 const currentImageFile = `score-v${imageVersion}.png`;
-const portraitImageFile = `score-portrait-v${imageVersion}.png`;
 const shareOrigin = new URL(CBQ_SHARE_ORIGIN);
 if (CBQ_SHARE_ORIGIN !== shareOrigin.origin || shareOrigin.protocol !== 'https:') {
   throw new Error('Configurer une origine HTTPS de partage.');
@@ -50,7 +49,7 @@ async function readResult(request) {
   return { first_name, category: category.trim(), correct, total, average_seconds };
 }
 
-const pageStyle = 'body{margin:0;background:#071e39;color:#fff;font:1rem system-ui}main{max-width:75rem;margin:auto;padding:1rem}picture,img{display:block;width:100%;height:auto}img{margin:auto;max-width:56.25rem}@media(min-width:768px){img{max-width:75rem}}a{color:#ffdc62}';
+const pageStyle = 'body{margin:0;background:#071e39;color:#fff;font:1rem system-ui}main{max-width:75rem;margin:auto;padding:1rem}img{display:block;width:100%;height:auto;margin:auto;max-width:56.25rem}a{color:#ffdc62}';
 const styleHash = createHash('sha256').update(pageStyle).digest('base64');
 
 const headers = {
@@ -64,11 +63,11 @@ const headers = {
 const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const escape = (value) => String(value).replace(/[&<>"']/g, (character) => entities[character]);
 
-function html(result, page, image, portrait) {
+function html(result, page, image) {
   const { first_name, category, correct, total, average_seconds } = result;
   const title = `${first_name} a obtenu ${correct}/${total} à Congo Brazza Quiz !`;
-  const time = Number(average_seconds).toLocaleString('fr-FR', { minimumFractionDigits: 1 });
-  const description = `${first_name} · ${correct}/${total} · ${category} · Temps moyen par question ${time} s. Feras-tu mieux ?`;
+  const time = formatAverageTime(average_seconds);
+  const description = `${first_name} · ${correct}/${total} · ${category} · Temps moyen par question ${time}. Feras-tu mieux ?`;
   const alt = `Score de ${first_name} à Congo Brazza Quiz : ${correct}/${total}`;
   return `<!doctype html>
 <html lang="fr" prefix="og: https://ogp.me/ns#">
@@ -102,10 +101,7 @@ function html(result, page, image, portrait) {
 <main>
 <h1>${escape(title)}</h1>
 <p>${escape(description)}</p>
-<picture>
-<source media="(min-width: 768px)" srcset="${escape(image)}" width="${width}" height="${height}">
-<img src="${escape(portrait)}" alt="${escape(alt)}" width="${portraitWidth}" height="${portraitHeight}">
-</picture>
+<img src="${escape(image)}" alt="${escape(alt)}" width="${width}" height="${height}">
 <p><a href="${quizUrl}">Jouer à Congo Brazza Quiz</a></p>
 </main>
 </body>
@@ -153,18 +149,16 @@ createServer(async (request, response) => {
   const [, token, imagePath] = match;
   const page = `${shareOrigin.origin}/r/${token}`;
   const image = `${page}/${currentImageFile}`;
-  const portrait = `${page}/${portraitImageFile}`;
 
   try {
     const result = lookup.get(token);
     if (!result) return send(404, 'Résultat introuvable.');
     if (imagePath) {
-      const format = imagePath.startsWith('score-portrait') ? 'portrait' : 'og';
-      return send(200, request.method === 'HEAD' ? undefined : await scoreImage(result, { format }), 'image/png', {
+      return send(200, request.method === 'HEAD' ? undefined : await scoreImage(result), 'image/png', {
         'Access-Control-Allow-Origin': quizOrigin,
       });
     }
-    return send(200, html(result, page, image, portrait), 'text/html; charset=utf-8');
+    return send(200, html(result, page, image), 'text/html; charset=utf-8');
   } catch {
     return send(503, 'Résultat temporairement indisponible.');
   }

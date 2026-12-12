@@ -4,15 +4,11 @@ import { Resvg } from '@resvg/resvg-js';
 import sharp from 'sharp';
 
 export const width = 1200;
-export const height = 630;
-export const portraitWidth = 900;
-export const portraitHeight = 1200;
+export const height = width;
 
 const local = (file) => readFileSync(new URL(file, import.meta.url));
 const data = (type, buffer) => `data:image/${type};base64,${buffer.toString('base64')}`;
 const squareBackground = data('jpeg', local('./graphics/square-background.jpg'));
-const landscapeBackground = data('jpeg', local('./graphics/landscape-background.jpg'));
-const portraitBackground = data('jpeg', local('./graphics/portrait-background.jpg'));
 const svgOptions = {
   font: {
     loadSystemFonts: false,
@@ -116,30 +112,22 @@ function resultsLayer(result, score, duration) {
     + text(duration, 988, 983, 59, { anchor: 'start', italic: true });
 }
 
-const layouts = {
-  og: { width, height, background: landscapeBackground, cardSize: height },
-  portrait: { width: portraitWidth, height: portraitHeight, background: portraitBackground, cardSize: portraitWidth },
-  square: { width, height: width, background: squareBackground, cardSize: width },
-};
-
 const numberFormat = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
-export async function scoreImage(result, { format = 'og' } = {}) {
-  const score = `${result.correct}/${result.total}`;
-  const duration = Number.isFinite(result.average_seconds) ? `${numberFormat.format(result.average_seconds)} s` : '—';
-  const layout = layouts[format];
-  const { width: w, height: h, cardSize, background } = layout;
-  const x = (w - cardSize) / 2;
-  const y = (h - cardSize) / 2;
-  const artwork = image(background, 0, 0, w, h)
-    + `<g transform="translate(${x} ${y}) scale(${cardSize / 1536})">${resultsLayer(result, score, duration)}</g>`;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" font-family="DejaVu Sans">${definitions}${artwork}</svg>`;
-  const rendered = new Resvg(svg, svgOptions).render();
-  if (format === 'square') return rendered.asPng();
+export function formatAverageTime(seconds) {
+  return `${numberFormat.format(seconds)} s`;
+}
 
-  // Keep the 1200 × 630 PNG within WhatsApp's thumbnail size budget.
-  return sharp(rendered.pixels, { raw: { width: w, height: h, channels: 4 } })
+export async function scoreImage(result) {
+  const score = `${result.correct}/${result.total}`;
+  const duration = formatAverageTime(result.average_seconds);
+  const artwork = image(squareBackground, 0, 0, 1536, 1536) + resultsLayer(result, score, duration);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 1536 1536" font-family="DejaVu Sans">${definitions}${artwork}</svg>`;
+  const rendered = new Resvg(svg, svgOptions).render();
+
+  // Keep the square PNG within WhatsApp's thumbnail size budget.
+  return sharp(rendered.pixels, { raw: { width, height, channels: 4 } })
     .removeAlpha()
-    .png({ palette: true, colours: 256, dither: 0.65, effort: 5 })
+    .png({ palette: true, colours: 256, dither: 0.25, effort: 5 })
     .toBuffer();
 }

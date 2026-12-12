@@ -20,7 +20,7 @@ for (const agent of ['Mozilla/5.0', 'facebookexternalhit/1.1', 'WhatsApp/2.2236.
   assert.equal(property('og:url'), page.href);
   assert.ok(html.includes(`href="${quiz}/"`));
   assert.match(property('og:title'), / a obtenu \d+\/\d+/);
-  assert.match(property('og:description'), /Feras-tu mieux/);
+  assert.match(property('og:description'), /Temps moyen par question \d+,\d s\. Feras-tu mieux/);
   const imageURL = property('og:image');
   const imagePath = new URL(imageURL);
   assert.equal(imagePath.origin, page.origin);
@@ -29,11 +29,10 @@ for (const agent of ['Mozilla/5.0', 'facebookexternalhit/1.1', 'WhatsApp/2.2236.
   assert.equal(property('og:image:secure_url'), imageURL);
   assert.equal(property('og:image:type'), 'image/png');
   assert.equal(property('og:image:width'), '1200');
-  assert.equal(property('og:image:height'), '630');
+  assert.equal(property('og:image:height'), '1200');
   const alt = property('og:image:alt');
   assert.match(alt, /^Score de .+ à Congo Brazza Quiz\s*:\s*\d+\/\d+$/);
-  assert.ok(html.includes(`srcset="${imageURL}" width="1200" height="630"`));
-  assert.match(html, /<img src="[^"]+\/score-portrait-v[1-9]\d*\.png" alt="[^"]+" width="900" height="1200">/);
+  assert.ok(html.includes(`<img src="${imageURL}" alt="${alt}" width="1200" height="1200">`));
 
   const responsePNG = await fetch(imageURL, options);
   assert.equal(responsePNG.status, 200);
@@ -41,12 +40,14 @@ for (const agent of ['Mozilla/5.0', 'facebookexternalhit/1.1', 'WhatsApp/2.2236.
   const png = Buffer.from(await responsePNG.arrayBuffer());
   assert.ok(png.length < 600_000, `PNG trop lourd pour WhatsApp : ${png.length} octets`);
   assert.equal(png.readUInt32BE(16), 1200);
-  assert.equal(png.readUInt32BE(20), 630);
+  assert.equal(png.readUInt32BE(20), 1200);
   expectedImage ??= png;
   assert.ok(expectedImage.equals(png), `PNG différent pour ${agent}`);
   console.log(`${agent} | ${imageURL} | SHA-256 ${createHash('sha256').update(png).digest('hex')}`);
 }
 
-const legacy = await fetch(`${page.href}/score.png`, { redirect: 'error' });
-assert.equal(legacy.status, 200);
-assert.ok(expectedImage.equals(Buffer.from(await legacy.arrayBuffer())), 'Le PNG historique diffère.');
+for (const filename of ['score.png', 'score-portrait.png']) {
+  const legacy = await fetch(`${page.href}/${filename}`, { redirect: 'error' });
+  assert.equal(legacy.status, 200);
+  assert.ok(expectedImage.equals(Buffer.from(await legacy.arrayBuffer())), `Le PNG historique diffère : ${filename}`);
+}
