@@ -90,7 +90,7 @@ export function bindSoloShare(container, result, category, emoji) {
 
   for (const target of ['facebook', 'whatsapp', 'native']) {
     controls.querySelector(`[data-share-${target}]`).addEventListener('click', () => {
-      if (submit.disabled) return;
+      if (submit.disabled && !shareUrl) return;
       channel = target;
       if (shareUrl) {
         showActions();
