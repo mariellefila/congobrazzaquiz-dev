@@ -11,6 +11,7 @@ La carte locale 1200 × 630 reprend le logo officiel et une image du pont extrai
 ## Rapports
 
 ```bash
+npm ci --prefix supabase/share-server
 npx playwright test -c playwright.share-dev.config.js
 CBQ_DEV_PROJECT_REF=xbsequfhjqdcarsidxxa npx playwright test -c playwright.dev.config.js public-dev.spec.js
 PLAYWRIGHT_JSON_OUTPUT_FILE=artifacts/dev-integration/con-10/regression.json npx playwright test --reporter=list,json
