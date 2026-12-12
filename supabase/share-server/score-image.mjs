@@ -5,10 +5,14 @@ import sharp from 'sharp';
 
 export const width = 1200;
 export const height = 630;
+export const portraitWidth = 900;
+export const portraitHeight = 1200;
 
 const local = (file) => readFileSync(new URL(file, import.meta.url));
 const data = (type, buffer) => `data:image/${type};base64,${buffer.toString('base64')}`;
 const squareBackground = data('jpeg', local('./graphics/square-background.jpg'));
+const landscapeBackground = data('jpeg', local('./graphics/landscape-background.jpg'));
+const portraitBackground = data('jpeg', local('./graphics/portrait-background.jpg'));
 const svgOptions = {
   font: {
     loadSystemFonts: false,
@@ -95,11 +99,6 @@ const definitions = `<defs>
     <stop stop-color="#fffab4"/><stop offset=".48" stop-color="#fff14b"/>
     <stop offset=".6" stop-color="#ffc400"/><stop offset=".93" stop-color="#fff06b"/>
   </linearGradient>
-  <linearGradient id="edge-shade">
-    <stop stop-color="#03152d" stop-opacity=".5"/><stop offset=".5" stop-color="#03152d" stop-opacity=".12"/>
-    <stop offset="1" stop-color="#03152d" stop-opacity=".5"/>
-  </linearGradient>
-  <filter id="backdrop-blur"><feGaussianBlur stdDeviation="13"/></filter>
   <filter id="category-ink"><feColorMatrix values="0 0 0 0 1  0 0 0 0 .95  0 0 0 0 .78  0 0 0 3 0"/></filter>
 </defs>`;
 
@@ -109,42 +108,37 @@ function scoreText(score, x, y, size) {
     <text ${properties} y="${y}" fill="url(#gold)" stroke="#ffed87" stroke-width="2">${score}</text>`;
 }
 
-function square(result, score, duration) {
-  return image(squareBackground, 0, 0, 1536, 1536)
-    + playerName(result.first_name, { x: 768, y: 453, size: 123, maxWidth: 630, lineHeight: 49 })
+function resultsLayer(result, score, duration) {
+  return playerName(result.first_name, { x: 768, y: 453, size: 123, maxWidth: 630, lineHeight: 49 })
     + scoreText(score, 768, 728, fit(score, 218, 650))
     + categoryBadge(result, { center: 768, y: 857, iconSize: 130, maxWidth: 650, fontSize: 77 })
     + text(score, 408, 994, 65, { anchor: 'start', italic: true })
     + text(duration, 988, 983, 59, { anchor: 'start', italic: true });
 }
 
-function landscape(card) {
-  const scale = height / 1536;
-  const left = (width - height) / 2;
-  return `<rect width="${width}" height="${height}" fill="#072951"/>
-    <g filter="url(#backdrop-blur)">
-      <g transform="translate(${left} 0) scale(-3 1)">${image(squareBackground, 0, 0, height, height)}</g>
-      <g transform="translate(${width - left + height * 3} 0) scale(-3 1)">${image(squareBackground, 0, 0, height, height)}</g>
-    </g>
-    <rect width="${width}" height="${height}" fill="url(#edge-shade)"/>
-    <g transform="translate(${left} 0) scale(${scale})">${card}</g>`;
-}
+const layouts = {
+  og: { width, height, background: landscapeBackground, cardSize: height },
+  portrait: { width: portraitWidth, height: portraitHeight, background: portraitBackground, cardSize: portraitWidth },
+  square: { width, height: width, background: squareBackground, cardSize: width },
+};
 
 const numberFormat = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 export async function scoreImage(result, { format = 'og' } = {}) {
   const score = `${result.correct}/${result.total}`;
   const duration = Number.isFinite(result.average_seconds) ? `${numberFormat.format(result.average_seconds)} s` : '—';
-  const isSquare = format === 'square';
-  const viewBox = isSquare ? '0 0 1536 1536' : `0 0 ${width} ${height}`;
-  const card = square(result, score, duration);
-  const artwork = isSquare ? card : landscape(card);
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${isSquare ? width : height}" viewBox="${viewBox}" font-family="DejaVu Sans">${definitions}${artwork}</svg>`;
+  const layout = layouts[format];
+  const { width: w, height: h, cardSize, background } = layout;
+  const x = (w - cardSize) / 2;
+  const y = (h - cardSize) / 2;
+  const artwork = image(background, 0, 0, w, h)
+    + `<g transform="translate(${x} ${y}) scale(${cardSize / 1536})">${resultsLayer(result, score, duration)}</g>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" font-family="DejaVu Sans">${definitions}${artwork}</svg>`;
   const rendered = new Resvg(svg, svgOptions).render();
-  if (isSquare) return rendered.asPng();
+  if (format === 'square') return rendered.asPng();
 
   // Keep the 1200 × 630 PNG within WhatsApp's thumbnail size budget.
-  return sharp(rendered.pixels, { raw: { width, height, channels: 4 } })
+  return sharp(rendered.pixels, { raw: { width: w, height: h, channels: 4 } })
     .removeAlpha()
     .png({ palette: true, colours: 256, dither: 0.65, effort: 5 })
     .toBuffer();

@@ -44,7 +44,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: node
-          image: cbq-share-dev:sqlite-graphics-v4
+          image: cbq-share-dev:sqlite-graphics-v5
           imagePullPolicy: Never
           env:
             - name: CBQ_SHARE_ORIGIN
@@ -68,7 +68,7 @@ spec:
               memory: 64Mi
             limits:
               cpu: 500m
-              memory: 128Mi
+              memory: 256Mi
           volumeMounts:
             - name: shares
               mountPath: /data

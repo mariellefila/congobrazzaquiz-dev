@@ -1,13 +1,15 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { createServer } from 'node:http';
-import { scoreImage, width, height } from './score-image.mjs';
+import { scoreImage, width, height, portraitWidth, portraitHeight } from './score-image.mjs';
 
 const quizOrigin = 'https://dev.congobrazza-quiz.com';
 const quizUrl = quizOrigin + '/';
 const { CBQ_SHARE_ORIGIN, CBQ_SHARE_DB = 'shares.sqlite', PORT = '8080' } = process.env;
 // Bump this filename when the artwork changes to give social caches a new URL.
-const currentImageFile = 'score-v4.png';
+const imageVersion = 5;
+const currentImageFile = `score-v${imageVersion}.png`;
+const portraitImageFile = `score-portrait-v${imageVersion}.png`;
 const shareOrigin = new URL(CBQ_SHARE_ORIGIN);
 if (CBQ_SHARE_ORIGIN !== shareOrigin.origin || shareOrigin.protocol !== 'https:') {
   throw new Error('Configurer une origine HTTPS de partage.');
@@ -48,18 +50,21 @@ async function readResult(request) {
   return { first_name, category: category.trim(), correct, total, average_seconds };
 }
 
+const pageStyle = 'body{margin:0;background:#071e39;color:#fff;font:1rem system-ui}main{max-width:75rem;margin:auto;padding:1rem}picture,img{display:block;width:100%;height:auto}img{margin:auto;max-width:56.25rem}@media(min-width:768px){img{max-width:75rem}}a{color:#ffdc62}';
+const styleHash = createHash('sha256').update(pageStyle).digest('base64');
+
 const headers = {
   'Cache-Control': 'no-store',
   'X-Robots-Tag': 'noindex, nofollow, noarchive',
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
-  'Content-Security-Policy': "default-src 'none'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+  'Content-Security-Policy': `default-src 'none'; img-src 'self'; style-src 'sha256-${styleHash}'; base-uri 'none'; frame-ancestors 'none'`,
 };
 
 const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const escape = (value) => String(value).replace(/[&<>"']/g, (character) => entities[character]);
 
-function html(result, page, image) {
+function html(result, page, image, portrait) {
   const { first_name, category, correct, total, average_seconds } = result;
   const title = `${first_name} a obtenu ${correct}/${total} à Congo Brazza Quiz !`;
   const time = Number(average_seconds).toLocaleString('fr-FR', { minimumFractionDigits: 1 });
@@ -91,19 +96,23 @@ function html(result, page, image) {
 <meta name="twitter:description" content="${escape(description)}">
 <meta name="twitter:image" content="${escape(image)}">
 <meta name="twitter:image:alt" content="${escape(alt)}">
+<style>${pageStyle}</style>
 </head>
 <body>
 <main>
 <h1>${escape(title)}</h1>
 <p>${escape(description)}</p>
-<img src="${escape(image)}" alt="${escape(alt)}" width="${width}" height="${height}">
+<picture>
+<source media="(min-width: 768px)" srcset="${escape(image)}" width="${width}" height="${height}">
+<img src="${escape(portrait)}" alt="${escape(alt)}" width="${portraitWidth}" height="${portraitHeight}">
+</picture>
 <p><a href="${quizUrl}">Jouer à Congo Brazza Quiz</a></p>
 </main>
 </body>
 </html>`;
 }
 
-const route = /^\/r\/([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})(?:\/(score\.png|score-v[1-9]\d*\.png))?$/;
+const route = /^\/r\/([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})(?:\/(score(?:-portrait)?(?:-v[1-9]\d*)?\.png))?$/;
 createServer(async (request, response) => {
   function send(status, body, type = 'text/plain; charset=utf-8', extra = {}) {
     response.writeHead(status, { ...headers, ...extra, 'Content-Type': type });
@@ -144,16 +153,18 @@ createServer(async (request, response) => {
   const [, token, imagePath] = match;
   const page = `${shareOrigin.origin}/r/${token}`;
   const image = `${page}/${currentImageFile}`;
+  const portrait = `${page}/${portraitImageFile}`;
 
   try {
     const result = lookup.get(token);
     if (!result) return send(404, 'Résultat introuvable.');
     if (imagePath) {
-      return send(200, request.method === 'HEAD' ? undefined : await scoreImage(result), 'image/png', {
+      const format = imagePath.startsWith('score-portrait') ? 'portrait' : 'og';
+      return send(200, request.method === 'HEAD' ? undefined : await scoreImage(result, { format }), 'image/png', {
         'Access-Control-Allow-Origin': quizOrigin,
       });
     }
-    return send(200, html(result, page, image), 'text/html; charset=utf-8');
+    return send(200, html(result, page, image, portrait), 'text/html; charset=utf-8');
   } catch {
     return send(503, 'Résultat temporairement indisponible.');
   }

@@ -32,7 +32,8 @@ for (const agent of ['Mozilla/5.0', 'facebookexternalhit/1.1', 'WhatsApp/2.2236.
   assert.equal(property('og:image:height'), '630');
   const alt = property('og:image:alt');
   assert.match(alt, /^Score de .+ à Congo Brazza Quiz\s*:\s*\d+\/\d+$/);
-  assert.ok(html.includes(`<img src="${imageURL}" alt="${alt}" width="1200" height="630">`));
+  assert.ok(html.includes(`srcset="${imageURL}" width="1200" height="630"`));
+  assert.match(html, /<img src="[^"]+\/score-portrait-v[1-9]\d*\.png" alt="[^"]+" width="900" height="1200">/);
 
   const responsePNG = await fetch(imageURL, options);
   assert.equal(responsePNG.status, 200);

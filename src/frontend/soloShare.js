@@ -142,7 +142,8 @@ export function bindSoloShare(container, result, category) {
       if (!controls.isConnected) return;
       shareUrl = `${getShareOrigin()}/r/${token}`;
       link.value = shareUrl;
-      publicImage.href = `${shareUrl}/score.png`;
+      const imageFile = matchMedia('(min-width: 768px)').matches ? 'score.png' : 'score-portrait.png';
+      publicImage.href = `${shareUrl}/${imageFile}`;
       form.reset();
       form.hidden = true;
       showActions();
