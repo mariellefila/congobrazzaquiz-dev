@@ -1,14 +1,49 @@
+import { randomUUID } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
 import { createServer } from 'node:http';
 import { scoreImage, width, height } from './score-image.mjs';
 
-const devOrigin = 'https://xbsequfhjqdcarsidxxa.supabase.co';
-const quizUrl = 'https://dev.congobrazza-quiz.com/';
-const { CBQ_DEV_SUPABASE_URL, CBQ_DEV_PUBLIC_KEY, CBQ_SHARE_ORIGIN, PORT = '8080' } = process.env;
+const quizOrigin = 'https://dev.congobrazza-quiz.com';
+const quizUrl = quizOrigin + '/';
+const { CBQ_SHARE_ORIGIN, CBQ_SHARE_DB = 'shares.sqlite', PORT = '8080' } = process.env;
+const shareOrigin = new URL(CBQ_SHARE_ORIGIN);
+if (CBQ_SHARE_ORIGIN !== shareOrigin.origin || shareOrigin.protocol !== 'https:') {
+  throw new Error('Configurer une origine HTTPS de partage.');
+}
 
-const shareOrigin = new URL(CBQ_SHARE_ORIGIN ?? 'https://localhost');
-if (CBQ_DEV_SUPABASE_URL !== devOrigin || !CBQ_DEV_PUBLIC_KEY ||
-    CBQ_SHARE_ORIGIN !== shareOrigin.origin || shareOrigin.protocol !== 'https:') {
-  throw new Error('Configurer le projet Supabase DEV confirmé et une origine HTTPS de partage.');
+const db = new DatabaseSync(CBQ_SHARE_DB);
+db.exec(`
+  CREATE TABLE IF NOT EXISTS shares (
+    token TEXT PRIMARY KEY, first_name TEXT NOT NULL, category TEXT NOT NULL,
+    correct INTEGER NOT NULL, total INTEGER NOT NULL, average_seconds REAL NOT NULL
+  )
+`);
+const insert = db.prepare('INSERT INTO shares VALUES (?, ?, ?, ?, ?, ?)');
+const lookup = db.prepare('SELECT first_name, category, correct, total, average_seconds FROM shares WHERE token = ?');
+
+async function readResult(request) {
+  let body = '';
+  request.setEncoding('utf8');
+  for await (const chunk of request) {
+    body += chunk;
+    if (Buffer.byteLength(body) > 1024) return null;
+  }
+
+  let data;
+  try {
+    data = JSON.parse(body);
+  } catch {
+    return null;
+  }
+  if (!data || typeof data !== 'object') return null;
+  const { first_name, category, correct, total, average_seconds, consent } = data;
+  if (consent !== true || typeof first_name !== 'string' || first_name.length > 40 ||
+      !/^\p{L}+(?:['’-]\p{L}+)*$/u.test(first_name) ||
+      typeof category !== 'string' || !category.trim() || category.length > 80 ||
+      !Number.isInteger(total) || total < 1 || total > 10 ||
+      !Number.isInteger(correct) || correct < 0 || correct > total ||
+      !Number.isFinite(average_seconds) || average_seconds < 0 || average_seconds > 20) return null;
+  return { first_name, category: category.trim(), correct, total, average_seconds };
 }
 
 const headers = {
@@ -65,19 +100,6 @@ function html(result, page, image) {
 </html>`;
 }
 
-async function lookup(token) {
-  const upstream = await fetch(`${devOrigin}/rest/v1/rpc/read_solo_result_share`, {
-    method: 'POST',
-    redirect: 'error',
-    signal: AbortSignal.timeout(5000),
-    headers: { apikey: CBQ_DEV_PUBLIC_KEY, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ p_token: token }),
-  });
-  if (!upstream.ok) throw new Error(`Supabase HTTP ${upstream.status}`);
-  const [result] = await upstream.json();
-  return result;
-}
-
 const route = /^\/r\/([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})(\/score\.png)?$/;
 createServer(async (request, response) => {
   function send(status, body, type = 'text/plain; charset=utf-8', extra = {}) {
@@ -87,6 +109,29 @@ createServer(async (request, response) => {
 
   // Match origin-form paths and use configured HTTPS origin for metadata.
   const path = request.url.split('?', 1)[0];
+  if (path === '/r') {
+    const cors = {
+      'Access-Control-Allow-Origin': quizOrigin,
+      'Access-Control-Allow-Methods': 'POST',
+      'Access-Control-Allow-Headers': 'Content-Type',
+      Vary: 'Origin',
+    };
+    if (request.headers.origin !== quizOrigin) return send(403, 'Origine refusée.');
+    if (request.method === 'OPTIONS') return send(204, '', undefined, cors);
+    if (request.method !== 'POST') return send(405, 'Méthode non autorisée.', undefined, { ...cors, Allow: 'POST, OPTIONS' });
+    if (request.headers['content-type']?.split(';')[0] !== 'application/json') {
+      return send(415, 'Format non pris en charge.', undefined, cors);
+    }
+    try {
+      const result = await readResult(request);
+      if (!result) return send(400, 'Résultat invalide.', undefined, cors);
+      const token = randomUUID();
+      insert.run(token, result.first_name, result.category, result.correct, result.total, result.average_seconds);
+      return send(201, JSON.stringify({ token }), 'application/json', cors);
+    } catch {
+      return send(503, 'Partage temporairement indisponible.', undefined, cors);
+    }
+  }
   const match = route.exec(path);
   if (!match) return send(404, 'Résultat introuvable.');
   if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -98,7 +143,7 @@ createServer(async (request, response) => {
   const image = `${page}/score.png`;
 
   try {
-    const result = await lookup(token);
+    const result = lookup.get(token);
     if (!result) return send(404, 'Résultat introuvable.');
     if (imagePath) {
       return send(200, request.method === 'HEAD' ? undefined : scoreImage(result.correct, result.total), 'image/png');
@@ -107,4 +152,4 @@ createServer(async (request, response) => {
   } catch {
     return send(503, 'Résultat temporairement indisponible.');
   }
-}).listen(Number(PORT), '127.0.0.1');
+}).listen(Number(PORT), '0.0.0.0');

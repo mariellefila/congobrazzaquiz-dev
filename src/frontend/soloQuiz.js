@@ -210,7 +210,7 @@ function showFinalScore() {
   timerEl.textContent = '';
   if (nextButton) nextButton.hidden = true;
   const result = quizApi.getResult();
-  const savedGame = persistSoloGame(result, currentCategorySlug, currentCategory);
+  void persistSoloGame(result, currentCategorySlug, currentCategory);
   const averageTime = result.averageTimeSeconds
     ? result.averageTimeSeconds.toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
     : '—';
@@ -274,7 +274,7 @@ function showFinalScore() {
     </div>`;
   scoreEl.textContent = '';
 
-  bindSoloShare(quizEl, savedGame, categoryMetadata[badgeCategory]);
+  bindSoloShare(quizEl, result, currentCategory, categoryMetadata[badgeCategory]);
   quizEl.querySelector('[data-result-replay]').addEventListener('click', () => startSoloQuiz(currentCategorySlug));
   quizEl.querySelector('[data-result-category]').addEventListener('click', resetSoloQuizView);
   if (window.initAdCarousels) window.initAdCarousels();

@@ -32,7 +32,7 @@ function getShareOrigin() {
   }
 }
 
-export function bindSoloShare(container, savedGame, emoji) {
+export function bindSoloShare(container, result, category, emoji) {
   const controls = container.querySelector('.solo-result-share');
   controls.insertAdjacentHTML('afterend', `
     <form class="solo-share-form" hidden>
@@ -89,7 +89,7 @@ export function bindSoloShare(container, savedGame, emoji) {
   }
 
   for (const target of ['facebook', 'whatsapp', 'native']) {
-    controls.querySelector(`[data-share-${target}]`).addEventListener('click', async () => {
+    controls.querySelector(`[data-share-${target}]`).addEventListener('click', () => {
       if (submit.disabled) return;
       channel = target;
       if (shareUrl) {
@@ -98,12 +98,6 @@ export function bindSoloShare(container, savedGame, emoji) {
       }
       if (!getShareOrigin()) {
         status.textContent = 'Le service de partage du DEV est indisponible.';
-        return;
-      }
-      const game = await savedGame;
-      if (!controls.isConnected) return;
-      if (!game) {
-        status.textContent = 'Le partage exige une partie enregistrée avec un compte connecté.';
         return;
       }
       form.hidden = false;
@@ -130,11 +124,22 @@ export function bindSoloShare(container, savedGame, emoji) {
     cancel.disabled = true;
     status.textContent = 'Création du lien…';
     try {
-      const { supabase, gameId } = await savedGame;
-      const { data: token, error } = await supabase.rpc('create_solo_result_share', {
-        p_game_id: gameId, p_first_name: firstName, p_consent: true,
+      const origin = getShareOrigin();
+      const response = await fetch(`${origin}/r`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          first_name: firstName,
+          category,
+          correct: result.correctAnswers ?? result.score,
+          total: result.total,
+          average_seconds: result.averageTimeSeconds,
+          consent: true,
+        }),
       });
-      if (error || !uuid.test(token)) throw new Error('Partage indisponible');
+      if (!response.ok) throw new Error('Partage indisponible');
+      const { token } = await response.json();
+      if (typeof token !== 'string' || !uuid.test(token)) throw new Error('Partage indisponible');
       if (!controls.isConnected) return;
       shareUrl = `${getShareOrigin()}/r/${token}`;
       link.value = shareUrl;
@@ -144,13 +149,10 @@ export function bindSoloShare(container, savedGame, emoji) {
       showActions();
       (channel === 'native' ? (native.hidden ? link : native) : platform).focus();
 
-      const { data, error: readError } = await supabase.rpc('read_solo_result_share', { p_token: token });
-      const result = data?.[0];
-      if (readError || !result || !controls.isConnected) return;
       const png = await renderSoloShareCard({
-        displayName: result.first_name, category: result.category, emoji,
-        correctAnswers: result.correct, total: result.total,
-        averageTimeSeconds: Number(result.average_seconds),
+        displayName: firstName, category, emoji,
+        correctAnswers: result.correctAnswers ?? result.score, total: result.total,
+        averageTimeSeconds: result.averageTimeSeconds,
       });
       if (!controls.isConnected) return;
       file = new File([png], 'score-cbq.png', { type: 'image/png' });
