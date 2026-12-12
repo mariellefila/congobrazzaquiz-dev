@@ -7,7 +7,7 @@ const quizOrigin = 'https://dev.congobrazza-quiz.com';
 const quizUrl = quizOrigin + '/';
 const { CBQ_SHARE_ORIGIN, CBQ_SHARE_DB = 'shares.sqlite', PORT = '8080' } = process.env;
 // Bump this filename when the artwork changes to give social caches a new URL.
-const imageVersion = 6;
+const imageVersion = 7;
 const currentImageFile = `score-v${imageVersion}.png`;
 const shareOrigin = new URL(CBQ_SHARE_ORIGIN);
 if (CBQ_SHARE_ORIGIN !== shareOrigin.origin || shareOrigin.protocol !== 'https:') {

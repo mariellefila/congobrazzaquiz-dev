@@ -3,6 +3,9 @@ import { fileURLToPath } from 'node:url';
 import { Resvg } from '@resvg/resvg-js';
 import sharp from 'sharp';
 
+sharp.cache(false);
+sharp.concurrency(1);
+
 export const width = 1200;
 export const height = width;
 
@@ -128,6 +131,6 @@ export async function scoreImage(result) {
   // Keep the square PNG within WhatsApp's thumbnail size budget.
   return sharp(rendered.pixels, { raw: { width, height, channels: 4 } })
     .removeAlpha()
-    .png({ palette: true, colours: 256, dither: 0.25, effort: 5 })
+    .png({ palette: true, colours: 256, dither: 0.25, effort: 2 })
     .toBuffer();
 }
