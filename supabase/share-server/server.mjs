@@ -49,7 +49,15 @@ async function readResult(request) {
   return { first_name, category: category.trim(), correct, total, average_seconds };
 }
 
-const pageStyle = 'body{margin:0;background:#071e39;color:#fff;font:1rem system-ui}main{max-width:75rem;margin:auto;padding:1rem}img{display:block;width:100%;height:auto;margin:auto;max-width:56.25rem}a{color:#ffdc62}';
+const pageStyle = `
+body{margin:0;background:#071e39;color:#fff;font:1rem system-ui}
+main{max-width:75rem;margin:auto;padding:1rem}
+.result-card{position:relative;max-width:56.25rem;margin:auto}
+.result-card img{display:block;width:100%;height:auto}
+.result-card-play{position:absolute;inset:80% 21.5% 10.5%;border-radius:100vmax}
+.result-card-play:focus-visible{outline:3px solid white;outline-offset:3px}
+a{color:#ffdc62}
+`;
 const styleHash = createHash('sha256').update(pageStyle).digest('base64');
 
 const headers = {
@@ -101,7 +109,10 @@ function html(result, page, image) {
 <main>
 <h1>${escape(title)}</h1>
 <p>${escape(description)}</p>
+<div class="result-card">
 <img src="${escape(image)}" alt="${escape(alt)}" width="${width}" height="${height}">
+<a class="result-card-play" href="${quizUrl}" aria-label="Relève le défi !"></a>
+</div>
 <p><a href="${quizUrl}">Jouer à Congo Brazza Quiz</a></p>
 </main>
 </body>
