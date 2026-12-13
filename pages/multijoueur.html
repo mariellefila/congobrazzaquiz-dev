@@ -27,8 +27,14 @@
   <link rel="stylesheet" href="../src/frontend/multiplayer.css">
 </head>
 <body class="mp-page">
+  <div class="mp-background" aria-hidden="true">
+    <video id="mp-background-video" tabindex="-1" autoplay muted loop playsinline preload="none">
+      <source media="(max-width: 750px) and (prefers-reduced-motion: no-preference)" src="../rebuild/CQBphonevideo.mp4" type="video/mp4">
+      <source media="(min-width: 751px) and (prefers-reduced-motion: no-preference)" src="../rebuild/videoCBQ%20desktop.mp4" type="video/mp4">
+    </video>
+  </div>
   <header id="navigation" class="mp-nav">
-    <a href="../index.html">Congo Brazza Quiz</a>
+    <a href="../index.html"><img src="../logo.png" width="36" height="36" alt=""> Congo Brazza Quiz</a>
     <a href="multijoueur.html?create=network">Créer</a>
     <a href="multijoueur.html">Rejoindre</a>
   </header>
@@ -44,11 +50,7 @@
     <form>
       <label>Mode <select name="mode"><option value="network">Réseau</option><option value="room">Salle</option></select></label>
       <label>Catégorie <select name="category" required></select></label>
-      <div class="mp-fields">
-        <label>Questions <input name="questions" type="number" min="1" max="30" value="10" required></label>
-        <label>Secondes par question <input name="seconds" type="number" min="5" max="120" value="20" required></label>
-        <label>Places joueurs <input name="players" type="number" required></label>
-      </div>
+      <label>Places joueurs <input name="players" type="number" required></label>
       <button>Créer la partie</button>
     </form>
   </template>
@@ -66,13 +68,16 @@
   <template id="join-form">
     <form>
       <label>Pseudo <input name="name" required maxlength="40" autocomplete="nickname"></label>
-      <label>Avatar
-        <select name="avatar">
-          <option value="⭐">⭐ Étoile</option><option value="🦁">🦁 Lion</option>
-          <option value="🦋">🦋 Papillon</option><option value="🌴">🌴 Palmier</option>
-          <option value="🎵">🎵 Musique</option>
-        </select>
-      </label>
+      <fieldset class="mp-avatars">
+        <legend>Avatar</legend>
+        <div class="mp-avatar-grid">
+          <label><input type="radio" name="avatar" value="⭐" checked> ⭐ Étoile</label>
+          <label><input type="radio" name="avatar" value="🦁"> 🦁 Lion</label>
+          <label><input type="radio" name="avatar" value="🦋"> 🦋 Papillon</label>
+          <label><input type="radio" name="avatar" value="🌴"> 🌴 Palmier</label>
+          <label><input type="radio" name="avatar" value="🎵"> 🎵 Musique</label>
+        </div>
+      </fieldset>
       <button>Rejoindre la partie</button>
     </form>
   </template>

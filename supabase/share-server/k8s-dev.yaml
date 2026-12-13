@@ -51,6 +51,12 @@ spec:
               value: https://share-dev.congobrazza-quiz.com
             - name: CBQ_SHARE_DB
               value: /data/shares.sqlite
+            - name: CBQ_INVITATION_DEV_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: cbq-share-invitation-dev
+                  key: supabase-key
+                  optional: true
           ports:
             - name: http
               containerPort: 8080
@@ -128,6 +134,13 @@ spec:
       http:
         paths:
           - path: /r/
+            pathType: Prefix
+            backend:
+              service:
+                name: share-server
+                port:
+                  number: 80
+          - path: /i/
             pathType: Prefix
             backend:
               service:

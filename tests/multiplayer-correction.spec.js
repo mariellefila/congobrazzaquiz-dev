@@ -18,7 +18,15 @@ async function openGame(page, role) {
   };
   if (!pad) {
     state.question = { text: 'Quelle ville ?', choices };
-    state.result = { correct_choice: 'A', distribution, unanswered: 1, ranking: [] };
+    state.result = { correct_choice: 'A', distribution, unanswered: 1, ranking: [
+      { name: 'Joueur A', avatar: '⭐', rank: 1, score: 2, total_time_ms: 5050 },
+      { name: 'Joueur B', avatar: '🦁', rank: 1, score: 2, total_time_ms: 5050 },
+      { name: 'Joueur C', avatar: '🌴', rank: 3, score: 1, total_time_ms: 3000 },
+    ] };
+    if (!projection) {
+      state.personal_choice = 'B';
+      state.player_rank = 1;
+    }
   }
   let snapshot = state;
   await page.route('**/src/lib/supabaseClient.js', (route) => route.fulfill({
@@ -53,7 +61,7 @@ for (const { role, viewport } of [
   { role: 'network', viewport: { width: 375, height: 667 } },
   { role: 'projection', viewport: { width: 1280, height: 720 } },
 ]) {
-  test(`Correction ${role} : chaque barre identifie le choix et son nombre de votes`, async ({ page }) => {
+  test(`Correction ${role} : chaque barre identifie le choix et son nombre de votes`, async ({ page }, testInfo) => {
     await page.setViewportSize(viewport);
     await openGame(page, role);
 
@@ -67,6 +75,12 @@ for (const { role, viewport } of [
       await expect(bar.locator('.mp-track + span')).toHaveText(String(distribution[letter]));
     }
     await expect(bars.first().locator('.mp-fill')).toHaveClass(/mp-correct/);
+    await expect(page.locator('.mp-dashboard > :first-child').getByRole('heading', { name: 'Correction', exact: true })).toBeVisible();
+    await expect(page.locator('.mp-podium .mp-place-1')).toHaveCount(2);
+    await expect(page.locator('.mp-podium .mp-place-3')).toHaveCount(1);
+    await expect(page.locator('.mp-podium')).toContainText('5,05 s');
+    await expect(page.getByText('Votre réponse · Owando')).toHaveCount(role === 'network' ? 1 : 0);
+    await page.screenshot({ path: testInfo.outputPath('correction-' + role + '.png') });
   });
 }
 

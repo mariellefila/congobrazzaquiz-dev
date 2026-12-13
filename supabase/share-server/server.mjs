@@ -1,11 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { formatAverageTime, scoreImage, width, height } from './score-image.mjs';
 
 const quizOrigin = 'https://dev.congobrazza-quiz.com';
 const quizUrl = quizOrigin + '/';
-const { CBQ_SHARE_ORIGIN, CBQ_SHARE_DB = 'shares.sqlite', PORT = '8080' } = process.env;
+const { CBQ_INVITATION_DEV_KEY, CBQ_SHARE_ORIGIN, CBQ_SHARE_DB = 'shares.sqlite', PORT = '8080' } = process.env;
 // Bump this filename when the artwork changes to give social caches a new URL.
 const imageVersion = 7;
 const currentImageFile = `score-v${imageVersion}.png`;
@@ -119,6 +120,82 @@ function html(result, page, image) {
 </html>`;
 }
 
+const invitationRoute = /^\/i\/([A-F0-9]{10})$/;
+const invitationImagePath = '/i/congo-brazza-quiz-v1.png';
+const invitationImage = readFileSync(new URL('../../og/congo-brazza-quiz.png', import.meta.url));
+const invitationWidth = invitationImage.readUInt32BE(16);
+const invitationHeight = invitationImage.readUInt32BE(20);
+const invitationRpc = 'https://xbsequfhjqdcarsidxxa.supabase.co/rest/v1/rpc/mp_invitation';
+let invitationWindow = 0;
+let remainingLookups = 0;
+
+function allowInvitationLookup() {
+  const now = Date.now();
+  if (now >= invitationWindow) {
+    invitationWindow = now + 60_000;
+    remainingLookups = 240;
+  }
+  if (remainingLookups === 0) return false;
+  remainingLookups--;
+  return true;
+}
+
+async function lookupInvitation(code) {
+  const response = await fetch(invitationRpc, {
+    method: 'POST',
+    headers: {
+      apikey: CBQ_INVITATION_DEV_KEY,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ p_code: code }),
+    signal: AbortSignal.timeout(3000),
+  });
+  const preview = await response.json();
+  if (!response.ok) {
+    if (preview.message === 'MP_NOT_FOUND') return null;
+    throw new Error('RPC invitation indisponible');
+  }
+  return preview;
+}
+
+function invitationHtml(code, { host_name, category, mode }) {
+  const title = 'Invitation à Congo Brazza Quiz';
+  const description = `${host_name ? host_name + ' vous invite' : 'Rejoignez une partie'} · ${category} · ${mode === 'room' ? 'Salle' : 'Réseau'}`;
+  const page = shareOrigin.origin + '/i/' + code;
+  const image = shareOrigin.origin + invitationImagePath;
+  const join = quizOrigin + '/pages/multijoueur.html?code=' + code;
+  const alt = 'Logo officiel de Congo Brazza Quiz';
+  return `<!doctype html>
+<html lang="fr"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, noarchive">
+<title>${escape(title)}</title>
+<link rel="canonical" href="${escape(page)}">
+<meta property="og:url" content="${escape(page)}">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="fr_CG">
+<meta property="og:site_name" content="Congo Brazza Quiz">
+<meta property="og:title" content="${escape(title)}">
+<meta property="og:description" content="${escape(description)}">
+<meta property="og:image" content="${escape(image)}">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:alt" content="${escape(alt)}">
+<meta property="og:image:width" content="${invitationWidth}">
+<meta property="og:image:height" content="${invitationHeight}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="${escape(title)}">
+<meta name="twitter:description" content="${escape(description)}">
+<meta name="twitter:image" content="${escape(image)}">
+<meta name="twitter:image:alt" content="${escape(alt)}">
+<style>${pageStyle}</style>
+</head><body><main>
+<h1>${escape(title)}</h1>
+<p>${escape(description)}</p>
+<p><a href="${escape(join)}">Rejoindre la partie</a></p>
+</main></body></html>`;
+}
+
 const route = /^\/r\/([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})(?:\/(score(?:-portrait)?(?:-v[1-9]\d*)?\.png))?$/;
 createServer(async (request, response) => {
   function send(status, body, type = 'text/plain; charset=utf-8', extra = {}) {
@@ -149,6 +226,30 @@ createServer(async (request, response) => {
       return send(201, JSON.stringify({ token }), 'application/json', cors);
     } catch {
       return send(503, 'Partage temporairement indisponible.', undefined, cors);
+    }
+  }
+  const invitation = invitationRoute.exec(path);
+  if (invitation || path === invitationImagePath) {
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      return send(405, 'Méthode non autorisée.', undefined, { Allow: 'GET, HEAD' });
+    }
+    if (path === invitationImagePath) {
+      return send(200, invitationImage, 'image/png', {
+        'Cache-Control': 'public, max-age=31536000, immutable',
+        'Content-Length': invitationImage.length,
+      });
+    }
+    if (!CBQ_INVITATION_DEV_KEY) return send(503, 'Invitations temporairement indisponibles.');
+    if (!allowInvitationLookup()) {
+      return send(429, 'Trop de demandes.', undefined, { 'Retry-After': '60' });
+    }
+    try {
+      const [, code] = invitation;
+      const preview = await lookupInvitation(code);
+      if (!preview) return send(404, 'Invitation introuvable.');
+      return send(200, invitationHtml(code, preview), 'text/html; charset=utf-8');
+    } catch {
+      return send(503, 'Invitations temporairement indisponibles.');
     }
   }
   const match = route.exec(path);

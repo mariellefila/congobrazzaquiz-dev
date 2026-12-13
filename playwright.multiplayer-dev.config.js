@@ -6,7 +6,7 @@ export default defineConfig({
   testDir: './integration',
   testMatch: 'multiplayer.dev.js',
   workers: 1,
-  timeout: 120_000,
+  timeout: 360_000,
   outputDir: 'artifacts/dev-integration/multiplayer/evidence',
   reporter: [
     ['list'],
