@@ -18,7 +18,21 @@ async function openGame(page, role) {
   };
   if (!pad) {
     state.question = { text: 'Quelle ville ?', choices };
-    state.result = { correct_choice: 'A', distribution, unanswered: 1, ranking: [] };
+    state.result = { correct_choice: 'A', distribution, unanswered: 1, ranking: [
+      { name: 'Joueur A', avatar: '⭐', rank: 1, score: 2, total_time_ms: 5050 },
+      { name: 'Joueur B', avatar: '🦁', rank: 1, score: 2, total_time_ms: 5050 },
+      { name: 'Joueur C', avatar: '🌴', rank: 3, score: 1, total_time_ms: 3000 },
+    ] };
+    if (!projection) {
+      state.personal_choice = 'B';
+      state.player_rank = 1;
+    }
+  }
+  if (role === 'host') {
+    Object.assign(state, {
+      phase: 'lobby', round: 0, code: 'A1B2C3D4E5', category: 'Géographie',
+      host_name: 'Animateur test', share_host_name: false, players: [],
+    });
   }
   let snapshot = state;
   await page.route('**/src/lib/supabaseClient.js', (route) => route.fulfill({
@@ -53,7 +67,7 @@ for (const { role, viewport } of [
   { role: 'network', viewport: { width: 375, height: 667 } },
   { role: 'projection', viewport: { width: 1280, height: 720 } },
 ]) {
-  test(`Correction ${role} : chaque barre identifie le choix et son nombre de votes`, async ({ page }) => {
+  test(`Correction ${role} : chaque barre identifie le choix et son nombre de votes`, async ({ page }, testInfo) => {
     await page.setViewportSize(viewport);
     await openGame(page, role);
 
@@ -67,6 +81,12 @@ for (const { role, viewport } of [
       await expect(bar.locator('.mp-track + span')).toHaveText(String(distribution[letter]));
     }
     await expect(bars.first().locator('.mp-fill')).toHaveClass(/mp-correct/);
+    await expect(page.locator('.mp-dashboard > :first-child').getByRole('heading', { name: 'Correction', exact: true })).toBeVisible();
+    await expect(page.locator('.mp-podium .mp-place-1')).toHaveCount(2);
+    await expect(page.locator('.mp-podium .mp-place-3')).toHaveCount(1);
+    await expect(page.locator('.mp-podium')).toContainText('5,05 s');
+    await expect(page.getByText('Votre réponse · Owando')).toHaveCount(role === 'network' ? 1 : 0);
+    await page.screenshot({ path: testInfo.outputPath('correction-' + role + '.png') });
   });
 }
 
@@ -78,4 +98,43 @@ test('Pad Salle : lettres seules pendant la question et aucune correction sur le
   finishRound();
   await expect(page.getByRole('heading', { name: 'Manche terminée' })).toBeVisible();
   await expect(page.locator('#content')).toHaveText('Attendez la suite sur l’écran de projection.');
+});
+
+test('Le salon publie les seuls champs publics vers l’origine configurée après consentement', async ({ page }, testInfo) => {
+  const origin = 'https://share-fixture.example';
+  const token = '12345678-1234-4234-8234-123456789abc';
+  await page.route('**/supabase-config.js', (route) => route.fulfill({
+    contentType: 'text/javascript', body: `window.CBQ_SHARE_ORIGIN = '${origin}';`,
+  }));
+  const payloads = [];
+  await page.route(origin + '/i', (route) => {
+    payloads.push(route.request().postDataJSON());
+    if (payloads.length === 1) return route.fulfill({ status: 503 });
+    return route.fulfill({ status: 201, json: {
+      token, expires_at: new Date(Date.now() + 60 * 60_000).toISOString(),
+    } });
+  });
+  await openGame(page, 'host');
+  const field = page.getByRole('textbox', { name: 'Lien à envoyer' });
+  const publish = page.getByRole('button', { name: 'Publier le lien avec aperçu' });
+  const consentName = page.getByRole('checkbox', { name: /Inclure mon nom public/ });
+  await expect(field).toHaveValue(/code=A1B2C3D4E5$/);
+  await expect(consentName).not.toBeChecked();
+  expect(payloads).toEqual([]);
+  await page.screenshot({ path: testInfo.outputPath('salon-avant-consentement.png'), fullPage: true });
+
+  await publish.click();
+  await expect(page.getByText('Aperçu indisponible. Le lien direct reste disponible.')).toBeVisible();
+  await expect(field).toHaveValue(/code=A1B2C3D4E5$/);
+  await consentName.check();
+  await publish.click();
+  const link = origin + '/i/' + token;
+  await expect(field).toHaveValue(link);
+  const fields = { code: 'A1B2C3D4E5', category: 'Géographie', mode: 'room', consent: true };
+  expect(payloads).toEqual([{ ...fields, host_name: null }, { ...fields, host_name: 'Animateur test' }]);
+  for (const name of ['Email', 'WhatsApp', 'Facebook']) {
+    const href = await page.getByRole('link', { name, exact: true }).getAttribute('href');
+    expect(decodeURIComponent(href)).toContain(link);
+  }
+  await page.screenshot({ path: testInfo.outputPath('salon-apercu-publie.png'), fullPage: true });
 });

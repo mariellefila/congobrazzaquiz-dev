@@ -1,3 +1,4 @@
+import { getShareOrigin } from './shareOrigin.js';
 import { initSupabase } from '../lib/supabaseClient.js';
 import { getDisplayName } from '../api/playerProfile.js';
 
@@ -15,12 +16,13 @@ const content = document.querySelector('#content');
 const clock = document.querySelector('#clock');
 
 const errors = {
+  MP_NO_PUBLIC_NAME: 'Renseignez un nom public dans votre profil.',
   MP_AUTH_REQUIRED: 'Votre session a expiré. Reconnectez-vous pour reprendre la partie.',
   MP_FORBIDDEN: 'Ce compte ou ce lien ne donne pas accès à la partie.',
   MP_NOT_FOUND: 'Code ou lien invalide, ou partie expirée.',
   MP_FULL: 'La partie est pleine.',
   MP_INVALID_INPUT: 'Vérifiez les informations saisies.',
-  MP_NOT_ENOUGH_QUESTIONS: 'Cette catégorie ne contient pas assez de questions compatibles. Réduisez le nombre de questions.',
+  MP_NOT_ENOUGH_QUESTIONS: 'Cette catégorie ne contient pas assez de questions compatibles. Choisissez une autre catégorie.',
   MP_NOT_ENOUGH_PLAYERS: 'Attendez que suffisamment de joueurs rejoignent le salon.',
   MP_INVALID_PHASE: 'Cette action est indisponible à cette étape de la partie.',
   MP_STALE_ROUND: 'La manche a changé.',
@@ -39,6 +41,9 @@ let signature;
 let expiresAt;
 let timer;
 let projectionLink;
+let publishedInvitation;
+let publishingInvitation = false;
+let invitationExpiryTimer;
 
 function element(tag, text, parent = content) {
   const node = document.createElement(tag);
@@ -148,14 +153,13 @@ async function showCreate() {
   submit(node, async (values) => {
     const game = await rpc('mp_create', {
       p_mode: values.get('mode'), p_category_id: values.get('category'),
-      p_question_count: Number(values.get('questions')), p_seconds: Number(values.get('seconds')),
       p_max_players: Number(values.get('players')),
     });
     openGame(game.game_id);
   });
 }
 
-function showJoin(user) {
+async function showJoin(user) {
   title.textContent = 'Rejoindre une partie';
   if (!code) {
     document.body.classList.add('mp-code-entry');
@@ -170,22 +174,36 @@ function showJoin(user) {
     return;
   }
   element('p', 'Code de la partie ' + code);
+  const invitation = await rpc('mp_invitation', { p_code: code });
+  element('p', invitation.category).className = 'solo-quiz-category';
+  element('p', 'Animateur · ' + (invitation.host_name ?? 'Nom privé'));
   const node = form('join');
-  node.elements.namedItem('name').value = getDisplayName(user).slice(0, 40);
+  const { data } = await client.from('players').select('display_name').eq('user_id', user.id).maybeSingle();
+  const nickname = String(data?.display_name || getDisplayName(user));
+  node.elements.namedItem('name').value = nickname.includes('@') ? 'Joueur' : nickname.slice(0, 40);
   submit(node, async (values) => {
     const game = await rpc('mp_join', { p_code: code, p_name: values.get('name').trim(), p_avatar: values.get('avatar') });
     openGame(game.game_id);
   });
 }
 
+function refreshInvitation() {
+  if (snapshot?.phase !== 'lobby') return;
+  signature = null;
+  render(snapshot, false);
+}
+
 function showLobby(state, host) {
-  title.textContent = projection ? 'Projection · Salon' : host ? 'Ma partie à plusieurs' : 'Vous avez rejoint la salle !';
+  title.textContent = projection ? 'Projection · Salon' : host ? 'Ma partie à plusieurs'
+    : state.mode === 'room' ? 'Vous avez rejoint la salle !' : 'Vous avez rejoint la partie !';
+  if (!projection && state.category) element('p', state.category).className = 'solo-quiz-category';
+  if (!projection && !host) element('p', 'Animateur · ' + (state.host_name ?? 'Nom privé'));
   element('p', host ? 'Invitez vos joueurs et animez la partie en direct.' : 'En attente du lancement de la partie par l’animateur.');
   const grid = block('mp-lobby');
   if (host) {
     const invitation = block('mp-card mp-invitation', grid);
     element('h2', 'Code de la partie', invitation);
-    const link = page({ code: state.code });
+    const joinPage = page({ code: state.code });
     const codeLine = block('mp-code-line', invitation);
     const codeText = element('span', state.code, codeLine);
     codeText.className = 'mp-code';
@@ -198,10 +216,95 @@ function showLobby(state, host) {
       }
     }, codeLine);
     const join = element('a', 'Lien pour rejoindre', invitation);
-    join.href = link;
+    join.href = joinPage;
+    const publicLink = element('input', '', invitation);
+    publicLink.setAttribute('aria-label', 'Lien à envoyer');
+    publicLink.readOnly = true;
+    const currentLink = () => publishedInvitation?.code === state.code &&
+      publishedInvitation.expiresAt > Date.now() ? publishedInvitation.url : joinPage.href;
+    button('Copier le lien à envoyer', async () => {
+      publicLink.value = currentLink();
+      try {
+        await navigator.clipboard.writeText(publicLink.value);
+        feedback.textContent = 'Lien copié.';
+      } catch {
+        publicLink.focus();
+        publicLink.select();
+        feedback.textContent = 'Lien sélectionné. Copiez-le depuis le champ.';
+      }
+    }, invitation);
+    const channels = block('mp-share-channels', invitation);
+    const channelLinks = [
+      ['Email', 'mailto:?subject=' + encodeURIComponent('Invitation Congo Brazza Quiz') + '&body='],
+      ['WhatsApp', 'https://wa.me/?text='],
+      ['Facebook', 'https://www.facebook.com/sharer/sharer.php?u='],
+    ].map(([label, prefix]) => {
+      const channel = element('a', label, channels);
+      if (label !== 'Email') {
+        channel.target = '_blank';
+        channel.rel = 'noopener noreferrer';
+      }
+      channel.addEventListener('click', () => {
+        channel.href = prefix + encodeURIComponent(currentLink());
+      });
+      return { channel, prefix };
+    });
+    function updateLinks() {
+      publicLink.value = currentLink();
+      for (const { channel, prefix } of channelLinks) {
+        channel.href = prefix + encodeURIComponent(publicLink.value);
+      }
+    }
+    updateLinks();
+    const origin = getShareOrigin();
+    if (origin && currentLink() === joinPage.href) {
+      element('p', 'Publier un aperçu rend le code, la catégorie et le mode accessibles via le lien pendant une heure.', invitation);
+      let includeName;
+      if (state.host_name) {
+        const label = element('label', '', invitation);
+        label.className = 'mp-invitation-consent';
+        includeName = element('input', '', label);
+        includeName.type = 'checkbox';
+        label.append(' Inclure mon nom public (' + state.host_name + ') dans l’aperçu');
+      }
+      const publish = button('Publier le lien avec aperçu', async () => {
+        if (publishingInvitation) return;
+        publishingInvitation = publish.disabled = true;
+        try {
+          const response = await fetch(origin + '/i', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              code: state.code, category: state.category, mode: state.mode,
+              host_name: includeName?.checked ? state.host_name : null, consent: true,
+            }),
+            signal: AbortSignal.timeout(8000),
+          });
+          if (!response.ok) throw new Error('Partage indisponible');
+          const { token, expires_at } = await response.json();
+          const expiry = Date.parse(expires_at);
+          if (typeof token !== 'string' || !uuid.test(token) || !Number.isFinite(expiry) || expiry <= Date.now()) {
+            throw new Error('Partage indisponible');
+          }
+          publishedInvitation = { code: state.code, url: origin + '/i/' + token, expiresAt: expiry };
+          clearTimeout(invitationExpiryTimer);
+          invitationExpiryTimer = setTimeout(refreshInvitation, expiry - Date.now());
+          refreshInvitation();
+          feedback.textContent = 'Lien avec aperçu prêt à partager.';
+        } catch {
+          feedback.textContent = 'Aperçu indisponible. Le lien direct reste disponible.';
+        } finally {
+          publishingInvitation = publish.disabled = false;
+        }
+      }, invitation);
+    }
+    if (state.host_name) {
+      button(state.share_host_name ? 'Masquer mon nom dans le salon' : 'Afficher mon nom dans le salon',
+        () => mutate('mp_share_host_name', { p_visible: !state.share_host_name }), invitation);
+    }
     const canvas = element('canvas', 'QR du lien de participation', invitation);
     import('https://cdn.jsdelivr.net/npm/qrcode@1.5.4/+esm')
-      .then(({ default: qr }) => qr.toCanvas(canvas, link.href, { width: 200 }))
+      .then(({ default: qr }) => qr.toCanvas(canvas, joinPage.href, { width: 200 }))
       .catch(() => canvas.replaceWith(document.createTextNode('QR indisponible. Le lien de participation est affiché.')));
     const rules = block('mp-card', grid);
     element('h2', 'Règles de la partie', rules);
@@ -209,7 +312,7 @@ function showLobby(state, host) {
     for (const [label, value] of [
       ['Mode', state.mode === 'room' ? 'Salle' : 'Réseau'],
       ['Questions', state.question_count],
-      ['Points', '1 par bonne réponse'],
+      ['Score', '1 point par bonne réponse'],
       ['Joueurs', state.players.length],
     ]) {
       const tile = block('mp-rule', details);
@@ -241,7 +344,7 @@ function playerName(player) {
 
 function showQuestion(state, player) {
   if (state.question) {
-    element('h2', state.question.text);
+    element('h2', state.question.text).className = 'quiz-question-text';
     if (state.question.image) {
       try {
         const source = new URL(state.question.image, new URL('../', url));
@@ -259,29 +362,35 @@ function showQuestion(state, player) {
   choices.className = 'mp-choices';
   for (const letter of player ? state.choice_ids : letters) {
     const label = state.question?.choices[letter];
-    const text = label ? letter + ' · ' + label : letter;
-    if (player && state.phase === 'question') {
-      const answer = button(text, () => mutate('mp_answer', { p_round: state.round, p_choice: letter }), choices);
-      answer.dataset.answer = letter;
-    } else {
-      element('p', text, choices);
-    }
+    const active = player && state.phase === 'question';
+    const option = active
+      ? button('', () => mutate('mp_answer', { p_round: state.round, p_choice: letter }), choices)
+      : element('p', '', choices);
+    if (active) option.dataset.answer = letter;
+    option.className = 'quiz-option-btn';
+    element('span', letter, option).className = 'quiz-option-index';
+    if (label) element('span', ' ' + label, option).className = 'quiz-option-text';
   }
 }
 
-function showRanking(ranking, parent) {
+function showRanking(ranking, parent, finished, playerRank) {
   const card = block('mp-card', parent);
-  element('h2', 'Classement général', card);
+  element('h2', finished ? 'Classement final' : 'Classement général', card);
+  if (playerRank) element('p', 'Votre position · ' + playerRank, card).className = 'solo-quiz-score';
   const podium = element('ol', '', card);
   podium.className = 'mp-podium';
   const rest = element('ol', '', card);
   rest.className = 'mp-ranking';
-  for (const [index, player] of ranking.entries()) {
-    const row = element('li', '', index < 3 ? podium : rest);
-    if (index < 3) row.className = 'mp-place-' + (index + 1);
+  for (const player of ranking) {
+    const row = element('li', '', player.rank <= 3 ? podium : rest);
+    if (player.rank <= 3) row.className = 'mp-place-' + player.rank;
     element('span', player.rank, row).className = 'mp-rank';
     element('strong', playerName(player), row);
     element('span', player.score + ' pts', row);
+    if (player.total_time_ms != null) {
+      const time = (player.total_time_ms / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 3 });
+      element('span', time + ' s', row);
+    }
   }
   if (!ranking.length) element('p', 'Aucun joueur classé.', card);
 }
@@ -310,13 +419,18 @@ function showResults(state) {
   const { result } = state;
   const finished = state.phase === 'finished';
   const results = block('mp-dashboard');
-  showRanking(result.ranking, results);
-  const card = block('mp-card', results);
+  const card = block('mp-card solo-quiz-card', results);
   if (!finished) {
     const choice = result.correct_choice;
-    element('h2', 'Répartition des réponses', card);
+    element('h2', 'Correction', card);
     element('p', state.question.text, card);
     element('p', 'Bonne réponse · ' + choice + ' · ' + state.question.choices[choice], card);
+    if (Object.hasOwn(state, 'personal_choice')) {
+      const personal = state.personal_choice;
+      element('p', 'Votre réponse · ' + (personal ? state.question.choices[personal] : 'Sans réponse'), card);
+    }
+    if (result.explanation_source) element('p', result.explanation_source, card);
+    element('h3', 'Répartition des réponses', card);
     showChart(letters.map((letter) => ({
       label: letter,
       choiceText: state.question.choices[letter],
@@ -340,6 +454,7 @@ function showResults(state) {
     if (bars.length) showChart(bars, card, true);
     else element('p', 'Aucune statistique disponible.', card);
   }
+  showRanking(result.ranking, results, finished, state.player_rank);
 }
 
 function showHostControls(state, parent) {
@@ -385,6 +500,7 @@ function render(state, syncClock = true) {
   signature = nextSignature;
   feedback.textContent = '';
   content.replaceChildren();
+  content.classList.remove('solo-quiz-card');
   const host = Boolean(state.code);
   const player = !host && !projection;
   const pad = player && state.mode === 'room';
@@ -394,7 +510,10 @@ function render(state, syncClock = true) {
   const actions = state.phase === 'lobby' ? showLobby(state, host) : undefined;
   if (state.phase === 'question') {
     title.textContent = 'Question ' + state.round + ' / ' + state.question_count;
+    if (!pad && state.category) element('p', state.category).className = 'solo-quiz-category';
     const progress = element('progress', '');
+    progress.className = 'solo-quiz-progress';
+    content.classList.toggle('solo-quiz-card', !pad);
     progress.max = state.question_count;
     progress.value = state.round;
     progress.setAttribute('aria-label', 'Progression dans la partie');
@@ -456,6 +575,7 @@ async function readState() {
       stopped = true;
       snapshot = null;
       content.replaceChildren();
+      content.classList.remove('solo-quiz-card');
       if (resumeKey && localStorage.getItem(resumeKey) === gameId && error.message !== 'MP_AUTH_REQUIRED') {
         localStorage.removeItem(resumeKey);
       }
@@ -507,7 +627,7 @@ async function initialise() {
     return;
   }
   const enteringCode = !projection && !gameId && !requestedMode && !code;
-  if (enteringCode) showJoin();
+  if (enteringCode) await showJoin();
   connection.textContent = '';
   client = await initSupabase(window.SUPABASE_URL, window.SUPABASE_ANON_KEY);
   if (projection) return readState();
@@ -535,7 +655,7 @@ async function initialise() {
   } else if (requestedMode) {
     await showCreate();
   } else {
-    showJoin(user);
+    await showJoin(user);
   }
 }
 

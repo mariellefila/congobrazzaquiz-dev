@@ -163,3 +163,22 @@ test.describe('Congo-Brazza Quizz', () => {
     }
   });
 });
+
+test('le catalogue solo utilise le nom de catégorie et normalise les options importées', async () => {
+  const { initWithSupabase, getCategories, getQuestions } = await import('../src/application/quizService.js');
+  const options = ['un', 'deux', 'trois', 'quatre'];
+  const data = [JSON.stringify(options), options, 'invalide'].map((value, index) => ({
+    category_id: 'gographie', categories: { name: 'Géographie' },
+    question: String(index), options: value, answer: 'un',
+  }));
+  await initWithSupabase({
+    from: () => ({ select: (columns) => {
+      expect(columns).toContain('categories(name)');
+      return { order: async () => ({ data }) };
+    } }),
+  });
+  expect(getCategories().map(({ name }) => name)).toEqual(['Géographie']);
+  const questions = getQuestions('geographie');
+  expect(questions).toHaveLength(2);
+  for (const question of questions) expect(question.options).toEqual(options);
+});

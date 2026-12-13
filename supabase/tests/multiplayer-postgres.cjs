@@ -61,7 +61,8 @@ async function run() {
       ('con5-2','con5','Test two','["one","two","three","four"]','two'),
       ('con5-bad','con5','Malformed options','{}','two');
   `);
-  for (const file of files.filter(file => file !== baseline && !file.endsWith('_storage.sql')).sort()) {
+  const fixedRules = '20261213120000_multiplayer_fixed_rules.sql';
+  for (const file of files.filter(file => file !== baseline && file !== fixedRules && !file.endsWith('_storage.sql')).sort()) {
     await admin.query(readFileSync(join(migrations, file), 'utf8'));
   }
   await admin.query('insert into auth.users select unnest($1::uuid[])', [ids]);
@@ -80,6 +81,9 @@ async function run() {
   await assert.rejects(rpc(anon, 'create', 'room', 'con5', 2, 5, 4), /permission denied/);
   await assert.rejects(rpc(host, 'create', 'room', 'con5', 3, 5, 4), /MP_NOT_ENOUGH_QUESTIONS/);
   const { game_id: game, code } = await rpc(host, 'create', 'room', 'con5', 2, 5, 4);
+  const network = await rpc(host, 'create', 'network', 'con5', 1, 5, 2);
+  const other = await rpc(host, 'create', 'network', 'con5', 1, 5, 2);
+  await admin.query(readFileSync(join(migrations, fixedRules), 'utf8'));
   await assert.rejects(rpc(host, 'start', game), /MP_NOT_ENOUGH_PLAYERS/);
   await assert.rejects(rpc(host, 'join', code, 'Host'), /MP_FORBIDDEN/);
   await assert.rejects(rpc(extra, 'state', game), /MP_FORBIDDEN/);
@@ -138,6 +142,7 @@ async function run() {
   assert.equal(results.result.distribution[correct], 2);
   assert.equal(results.result.distribution[wrong], 2);
   assert.deepEqual(results.result.ranking.map(entry => [entry.score, entry.rank]), [[1,1],[1,1],[0,3],[0,3]]);
+  assert.ok(results.result.ranking.every(entry => entry.total_time_ms === null));
   assert.ok(!('result' in await rpc(first, 'state', game)));
   await assert.rejects(rpc(first, 'answer', game, 1, wrong), /MP_DEADLINE/);
   console.log('PASS room roles, projection renewal, reconnect, concurrent quota and response, full deadline, rank');
@@ -162,8 +167,6 @@ async function run() {
   assert.equal(await value(admin, 'select count(*)::int as value from multiplayer.responses'), 0);
   await assert.rejects(rpc(anon, 'projection', game, token), /MP_NOT_FOUND/);
 
-  const network = await rpc(host, 'create', 'network', 'con5', 1, 5, 2);
-  const other = await rpc(host, 'create', 'network', 'con5', 1, 5, 2);
   assert.notEqual(network.code, other.code);
   await assert.rejects(rpc(host, 'projection_link', network.game_id), /MP_FORBIDDEN/);
   await rpc(first, 'join', network.code, 'First');
@@ -186,6 +189,67 @@ async function run() {
   assert.equal(networkFinished.result.question_stats.length, 1);
   assert.equal(networkFinished.result.question_stats[0].unanswered, 2);
   console.log('PASS network visibility, isolation, final result, cascading close, service-only expiry cleanup');
+
+  await assert.rejects(rpc(host, 'create', 'network', 'con5', 2), /MP_NOT_ENOUGH_QUESTIONS/);
+  await admin.query(`
+    insert into public.questions (id,category_id,question,options,answer,explanation_source)
+    select 'timed-' || i, 'con5', 'Timed ' || i, '["one","two","three","four"]', 'one', 'Source'
+    from generate_series(1,10) i;
+  `);
+  const timed = await rpc(host, 'create', 'room', 'con5', 1, 5, 4);
+  const settings = await value(admin,
+    'select jsonb_build_array(question_count,seconds,timed_ranking) as value from multiplayer.sessions where id = $1',
+    [timed.game_id]);
+  assert.deepEqual(settings, [10, 20, true]);
+  await assert.rejects(rpc(anon, 'invitation', timed.code), /permission denied/);
+  await assert.rejects(rpc(service, 'invitation', timed.code), /permission denied/);
+  assert.deepEqual(await rpc(first, 'invitation', timed.code),
+    { mode: 'room', category: 'CON-5 test', host_name: null });
+  await admin.query("insert into public.players (user_id,display_name) values ($1,'Guide DEV')", [ids[0]]);
+  await assert.rejects(rpc(first, 'share_host_name', timed.game_id, true), /MP_FORBIDDEN/);
+  await rpc(host, 'share_host_name', timed.game_id, true);
+  assert.equal((await rpc(first, 'invitation', timed.code)).host_name, 'Guide DEV');
+  await rpc(host, 'share_host_name', timed.game_id, false);
+  assert.equal((await rpc(first, 'invitation', timed.code)).host_name, null);
+  await assert.rejects(rpc(first, 'join', timed.code, 'First', 'invalid'), /MP_INVALID_INPUT/);
+  for (const [member, name] of [[first, 'First'], [second, 'Second'], [third, 'Third'], [fourth, 'Fourth']]) {
+    await rpc(member, 'join', timed.code, name, '🦁');
+  }
+  assert.equal((await rpc(first, 'state', timed.game_id)).players[0].avatar, '🦁');
+  const projection = await rpc(host, 'projection_link', timed.game_id);
+  await rpc(host, 'start', timed.game_id);
+  const round = await value(admin,
+    'select to_jsonb(r) as value from multiplayer.rounds r where game_id = $1 and number = 1', [timed.game_id]);
+  assert.ok(round.started_at);
+  const reading = await rpc(anon, 'projection', timed.game_id, projection.token);
+  assert.equal(Date.parse(reading.deadline), Date.parse(round.started_at) + 20000);
+  assert.ok(!('result' in reading));
+  const incorrect = ['A', 'B', 'C', 'D'].find(choice => choice !== round.correct_choice);
+  await rpc(first, 'answer', timed.game_id, 1, round.correct_choice);
+  await rpc(second, 'answer', timed.game_id, 1, round.correct_choice);
+  await rpc(third, 'answer', timed.game_id, 1, incorrect);
+  const recorded = await value(admin, 'select response_time_ms as value from multiplayer.responses where game_id = $1 limit 1',
+    [timed.game_id]);
+  assert.ok(recorded >= 0 && recorded < 20000);
+  await assert.rejects(rpc(first, 'answer', timed.game_id, 1, incorrect), /MP_ALREADY_ANSWERED/);
+
+  // Deterministic isolated fixture for tie cases and score priority. The RPC above records live timing.
+  await admin.query(`update multiplayer.responses set response_time_ms =
+    case when user_id = $2 then 12 else 19000 end where game_id = $1`, [timed.game_id, ids[3]]);
+  await admin.query('update multiplayer.sessions set deadline = clock_timestamp() where id = $1', [timed.game_id]);
+  await assert.rejects(rpc(fourth, 'answer', timed.game_id, 1, incorrect), /MP_DEADLINE/);
+  const standings = (await rpc(anon, 'projection', timed.game_id, projection.token)).result.ranking;
+  assert.deepEqual(standings.map(({ score, total_time_ms, rank }) => [score, total_time_ms, rank]),
+    [[1,19000,1],[1,19000,1],[0,12,3],[0,20000,4]]);
+  await admin.query('update multiplayer.responses set response_time_ms = 18000 where game_id = $1 and user_id = $2',
+    [timed.game_id, ids[2]]);
+  const separated = (await rpc(host, 'state', timed.game_id)).result.ranking;
+  assert.deepEqual(separated.map(({ name, rank }) => [name, rank]),
+    [['Second',1],['First',2],['Third',3],['Fourth',4]]);
+  await admin.query('update multiplayer.sessions set expires_at = clock_timestamp() where id = $1', [timed.game_id]);
+  await assert.rejects(rpc(first, 'invitation', timed.code), /MP_NOT_FOUND/);
+  console.log('PASS fixed rules, consent, invitation permissions and expiration, avatars, server timing, points, ties and missing answers');
+
 }
 
 run().catch(error => {
