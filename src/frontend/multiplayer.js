@@ -374,67 +374,65 @@ function showQuestion(state, player) {
   }
 }
 
-function showChart(bars, parent, percentage = false) {
+const votePercent = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
+
+function showChart(bars, parent, votes = false) {
   const chart = element('ul', '', parent);
-  chart.className = percentage ? 'mp-chart mp-chart-percent' : 'mp-chart';
-  if (percentage) {
-    chart.tabIndex = 0;
-    chart.setAttribute('aria-label', 'Pourcentage de bonnes réponses par question');
-  }
-  const max = percentage ? 100 : Math.max(1, ...bars.map(({ count }) => count));
-  for (const { label, choiceText, count, correct, detail } of bars) {
+  chart.className = votes ? 'mp-chart mp-votes' : 'mp-chart mp-chart-percent';
+  chart.setAttribute('aria-label', votes ? 'Votes par choix' : 'Pourcentage de bonnes réponses par question');
+  if (!votes) chart.tabIndex = 0;
+  for (const { label, percent, correct, detail } of bars) {
     const bar = element('li', '', chart);
     element('strong', label, bar);
     const track = block('mp-track', bar);
     const fill = block(correct ? 'mp-fill mp-correct' : 'mp-fill', track);
-    fill.style.setProperty('--height', (100 * count / max) + '%');
-    const value = element('span', count + (percentage ? '%' : ''), bar);
-    if (choiceText) element('span', choiceText, bar).className = 'mp-chart-choice';
-    if (detail) value.title = detail;
+    fill.style.setProperty('--height', percent + '%');
+    const text = votes ? votePercent.format(percent) + ' %' : percent + '%';
+    const value = element('span', text, bar);
+    if (votes) {
+      if (correct) bar.className = 'mp-right-choice';
+      bar.setAttribute('aria-label', [label, detail, text, correct ? 'correct' : ''].filter(Boolean).join(', '));
+    }
+    value.title = detail;
   }
 }
 
 function showResults(state) {
   const { result } = state;
-  const finished = state.phase === 'finished';
-  const results = block('mp-dashboard');
-  if (finished) showRanking(results, state);
-  const card = block('mp-card solo-quiz-card', results);
-  if (!finished) {
-    const choice = result.correct_choice;
-    element('h2', 'Correction', card);
-    element('p', state.question.text, card);
-    element('p', 'Bonne réponse · ' + choice + ' · ' + state.question.choices[choice], card);
-    if (Object.hasOwn(state, 'personal_choice')) {
-      const personal = state.personal_choice;
-      element('p', 'Votre réponse · ' + (personal ? state.question.choices[personal] : 'Sans réponse'), card);
-    }
-    if (result.explanation_source) element('p', result.explanation_source, card);
-    element('h3', 'Répartition des réponses', card);
-    showChart(letters.map((letter) => ({
+  if (state.phase !== 'finished') {
+    const { correct_choice: choice, distribution } = result;
+    const answer = element('p', '', content);
+    answer.className = 'mp-answer';
+    element('span', '✓', answer).setAttribute('aria-hidden', 'true');
+    answer.append(state.question.choices[choice]);
+    const votes = letters.reduce((sum, letter) => sum + distribution[letter], 0);
+    showChart(letters.map(letter => ({
       label: letter,
-      choiceText: state.question.choices[letter],
-      count: result.distribution[letter],
+      percent: votes ? 100 * distribution[letter] / votes : 0,
       correct: letter === choice,
-    })), card);
-    element('p', 'Sans réponse · ' + result.unanswered, card);
-  } else {
-    element('h2', 'Réponses aux questions', card);
-    const statistics = result.question_stats ?? [];
-    const bars = statistics.map(({ round, distribution, correct_choice, unanswered }) => {
-      const answered = Object.values(distribution).reduce((total, count) => total + count, 0);
-      const correct = distribution[correct_choice];
-      const total = answered + unanswered;
-      const count = total ? Math.round(100 * correct / total) : 0;
-      return {
-        label: 'Q' + round, count, correct: count >= 50,
-        detail: correct + ' bonnes réponses sur ' + answered + ' réponses données, ' + unanswered + ' sans réponse',
-      };
-    });
-    if (bars.length) showChart(bars, card, true);
-    else element('p', 'Aucune statistique disponible.', card);
+      detail: state.question.choices[letter],
+    })), content, true);
+    showRanking(content, state);
+    return;
   }
-  if (!finished) showRanking(results, state);
+
+  const results = block('mp-dashboard');
+  showRanking(results, state);
+  const card = block('mp-card solo-quiz-card', results);
+  element('h2', 'Réponses aux questions', card);
+  const statistics = result.question_stats ?? [];
+  const bars = statistics.map(({ round, distribution, correct_choice, unanswered }) => {
+    const answered = Object.values(distribution).reduce((total, count) => total + count, 0);
+    const correct = distribution[correct_choice];
+    const total = answered + unanswered;
+    const percent = total ? Math.round(100 * correct / total) : 0;
+    return {
+      label: 'Q' + round, percent, correct: percent >= 50,
+      detail: correct + ' bonnes réponses sur ' + answered + ' réponses données, ' + unanswered + ' sans réponse',
+    };
+  });
+  if (bars.length) showChart(bars, card);
+  else element('p', 'Aucune statistique disponible.', card);
 }
 
 function showHostControls(state, parent) {

@@ -67,33 +67,96 @@ for (const { role, viewport } of [
   { role: 'network', viewport: { width: 375, height: 667 } },
   { role: 'projection', viewport: { width: 1280, height: 720 } },
 ]) {
-  test(`Correction ${role} : chaque barre identifie le choix et son nombre de votes`, async ({ page }, testInfo) => {
+  test(`Correction ${role} · pourcentages des votes exprimés et égalité`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await openGame(page, role);
-
-    const bars = page.locator('.mp-chart li');
-    await expect(bars).toHaveCount(4);
-    const panel = await page.locator('.mp-panel').boundingBox();
-    const card = await page.locator('.solo-quiz-card').boundingBox();
-    expect(card.x).toBeGreaterThanOrEqual(panel.x);
-    expect(card.x + card.width).toBeLessThanOrEqual(panel.x + panel.width);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
-    for (const [index, [letter, choice]] of Object.entries(choices).entries()) {
-      const bar = bars.nth(index);
-      await expect(bar.locator('strong')).toHaveText(letter);
-      await expect(bar.locator('.mp-chart-choice')).toBeVisible();
-      await expect(bar.locator('.mp-chart-choice')).toHaveText(choice);
-      await expect(bar.locator('.mp-track + span')).toHaveText(String(distribution[letter]));
-    }
+    await expect(page.getByRole('heading', { name: /Correction/ })).toHaveText('Correction · Question 1');
+    await expect(page.locator('.mp-answer')).toHaveText('✓Dolisie');
+    await expect(page.locator('body')).not.toContainText(/Quelle ville|Bonne réponse|Votre réponse|Répartition des réponses|Sans réponse/);
+    const bars = page.locator('.mp-votes li');
+    await expect(bars.locator('strong')).toHaveText(['A', 'B', 'C', 'D']);
+    await expect(bars.locator('.mp-track + span')).toHaveText(['33,3 %', '0 %', '16,7 %', '50 %']);
+    await expect(page.locator('.mp-right-choice strong')).toHaveText('A');
     await expect(bars.first().locator('.mp-fill')).toHaveClass(/mp-correct/);
-    await expect(page.locator('.mp-dashboard > :first-child').getByRole('heading', { name: 'Correction', exact: true })).toBeVisible();
+    const ratios = await bars.locator('.mp-fill').evaluateAll(nodes =>
+      nodes.map(node => node.getBoundingClientRect().height / node.parentElement.getBoundingClientRect().height));
+    for (const [index, count] of Object.values(distribution).entries()) {
+      expect(ratios[index]).toBeCloseTo(count / 6, 2);
+    }
     await expect(page.locator('.mp-podium .mp-place-1')).toHaveCount(2);
     await expect(page.locator('.mp-podium .mp-place-3')).toHaveCount(1);
     await expect(page.locator('.mp-podium')).toContainText('5,05 s');
-    await expect(page.getByText('Votre réponse · Owando')).toHaveCount(role === 'network' ? 1 : 0);
-    await page.screenshot({ path: testInfo.outputPath('correction-' + role + '.png') });
   });
 }
+
+const correctionScreens = [
+  [375, 667, 'network'], [390, 844, 'network'], [768, 1024, 'network'],
+  [1280, 720, 'projection'], [1920, 1080, 'projection'],
+];
+
+for (const [width, height, role] of correctionScreens) {
+  for (const count of [1, 2, 3, 10, 20, 50]) {
+    test(`Correction compacte · ${width} × ${height} · ${count} joueur(s)`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      const state = finalState(count, role === 'projection');
+      await openGame(page, role, {
+        ...state, phase: 'results', category: 'Géographie',
+        result: { ranking: state.result.ranking, correct_choice: 'B', unanswered: 0,
+          distribution: { A: 0, B: count, C: 0, D: 0 } },
+      });
+      const rows = page.locator('.mp-ranking tbody tr');
+      await expect(rows).toHaveCount(count);
+      await expect(page.locator('.mp-votes .mp-track + span')).toHaveText(['0 %', '100 %', '0 %', '0 %']);
+      await expect(page.locator('.mp-podium li')).toHaveCount(Math.min(count, 3));
+      await expect(page.locator('.mp-ranking [aria-current]')).toHaveCount(role === 'projection' ? 0 : 1);
+      if (count > 1) await expect(page.locator('.mp-podium .mp-initials')).toHaveText('N');
+      const metrics = await page.evaluate(() => {
+        const box = selector => document.querySelector(selector).getBoundingClientRect();
+        return {
+          correction: box('.mp-standings').top - box('#title').top,
+          track: box('.mp-votes .mp-track').height,
+          bottom: box('.mp-podium').bottom,
+          width: document.documentElement.scrollWidth,
+        };
+      });
+      if (width <= 390) {
+        expect(metrics.correction).toBeGreaterThanOrEqual(120);
+        expect(metrics.correction).toBeLessThanOrEqual(150);
+        expect(metrics.track).toBeLessThanOrEqual(50);
+      }
+      expect(metrics.bottom).toBeLessThanOrEqual(height);
+      expect(metrics.width).toBe(width);
+    });
+  }
+
+  test(`Correction longue · ${width} × ${height} · aucun vote`, async ({ page }) => {
+    const answer = 'La République du Congo, aussi appelée Congo-Brazzaville, ' + 'X'.repeat(90);
+    await page.setViewportSize({ width, height });
+    await openGame(page, role, {
+      question: { text: 'Question non répétée', choices: { ...choices, C: answer } },
+      result: { correct_choice: 'C', distribution: { A: 0, B: 0, C: 0, D: 0 },
+        unanswered: 3, ranking: finalState(3, false).result.ranking },
+    });
+    await expect(page.locator('.mp-answer')).toHaveText('✓' + answer);
+    await expect(page.locator('.mp-right-choice strong')).toHaveText('C');
+    await expect(page.locator('.mp-votes .mp-track + span')).toHaveText(Array(4).fill('0 %'));
+    expect(await page.locator('.mp-fill').evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().height)))
+      .toEqual([0, 0, 0, 0]);
+    const text = await page.locator('.mp-answer').boundingBox();
+    const chart = await page.locator('.mp-votes').boundingBox();
+    expect(text.y + text.height).toBeLessThanOrEqual(chart.y);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  });
+}
+
+test('Bilan final · les pourcentages par question conservent les absences', async ({ page }) => {
+  const state = finalState(10, false);
+  state.result.question_stats = [{ round: 1, correct_choice: 'A', distribution, unanswered: 4 }];
+  await openGame(page, 'network', state);
+  await expect(page.locator('.mp-chart-percent .mp-track + span')).toHaveText('20%');
+  await expect(page.locator('.mp-votes, .mp-answer')).toHaveCount(0);
+});
 
 test('Pad Salle : lettres seules pendant la question et aucune correction sur le téléphone', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 667 });

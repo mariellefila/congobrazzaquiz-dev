@@ -191,17 +191,16 @@ for (const mode of ['network', 'room']) {
         await expect(page.getByText('Réponse enregistrée.', { exact: true })).toBeVisible();
         await expect(page.locator('[data-answer]')).toHaveCount(0);
       }
-      await expect(host.page.getByText('Répartition des réponses')).toHaveCount(0);
+      await expect(host.page.locator('.mp-votes')).toHaveCount(0);
       await player.reload();
       await expect(player.getByText('Réponse enregistrée.', { exact: true })).toBeVisible();
-      await expect(host.page.getByText('Répartition des réponses')).toBeVisible({ timeout: 50_000 });
+      await expect(host.page.locator('.mp-votes')).toBeVisible({ timeout: 50_000 });
       for (const page of [host.page, screen ?? player]) {
-        const bars = page.locator('.mp-chart li');
+        const bars = page.locator('.mp-votes li');
         await expect(bars).toHaveCount(4);
         for (const [index, choice] of visibleChoices.entries()) {
           await expect(bars.nth(index).locator('strong')).toHaveText(choice[0]);
-          await expect(bars.nth(index).locator('.mp-chart-choice')).toBeVisible();
-          await expect(bars.nth(index).locator('.mp-chart-choice')).toHaveText(choice.slice(2));
+          await expect(bars.nth(index).locator('.mp-track + span')).toHaveText(index === 0 ? '100 %' : '0 %');
         }
       }
       if (screen) {
@@ -211,10 +210,14 @@ for (const mode of ['network', 'room']) {
       }
       await host.page.screenshot({ path: testInfo.outputPath('animateur-correction.png') });
       await expect(host.page.locator('#mp-background-video')).toHaveAttribute('data-stable', 'true');
-      if (!screen) await expect(player.getByText(/^Votre réponse ·/)).toBeVisible();
       const snapshot = await host.client.rpc('mp_state', { p_game_id: gameId });
       expect(snapshot.error).toBeNull();
       expect(snapshot.data.question_count).toBe(10);
+      const correct = snapshot.data.result.correct_choice;
+      for (const page of [host.page, screen ?? player]) {
+        await expect(page.locator('.mp-answer')).toHaveText('✓' + snapshot.data.question.choices[correct]);
+        await expect(page.locator('.mp-right-choice strong')).toHaveText(correct);
+      }
       expect(snapshot.data.result.ranking.every(entry => Number.isInteger(entry.total_time_ms))).toBe(true);
       for (let round = 1; round < 10; round++) {
         const next = await host.client.rpc('mp_next', { p_game_id: gameId, p_round: round });
