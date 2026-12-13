@@ -1,3 +1,4 @@
+import { showRanking } from './multiplayerRanking.js';
 import { getShareOrigin } from './shareOrigin.js';
 import { initSupabase } from '../lib/supabaseClient.js';
 import { getDisplayName } from '../api/playerProfile.js';
@@ -373,28 +374,6 @@ function showQuestion(state, player) {
   }
 }
 
-function showRanking(ranking, parent, finished, playerRank) {
-  const card = block('mp-card', parent);
-  element('h2', finished ? 'Classement final' : 'Classement général', card);
-  if (playerRank) element('p', 'Votre position · ' + playerRank, card).className = 'solo-quiz-score';
-  const podium = element('ol', '', card);
-  podium.className = 'mp-podium';
-  const rest = element('ol', '', card);
-  rest.className = 'mp-ranking';
-  for (const player of ranking) {
-    const row = element('li', '', player.rank <= 3 ? podium : rest);
-    if (player.rank <= 3) row.className = 'mp-place-' + player.rank;
-    element('span', player.rank, row).className = 'mp-rank';
-    element('strong', playerName(player), row);
-    element('span', player.score + ' pts', row);
-    if (player.total_time_ms != null) {
-      const time = (player.total_time_ms / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 3 });
-      element('span', time + ' s', row);
-    }
-  }
-  if (!ranking.length) element('p', 'Aucun joueur classé.', card);
-}
-
 function showChart(bars, parent, percentage = false) {
   const chart = element('ul', '', parent);
   chart.className = percentage ? 'mp-chart mp-chart-percent' : 'mp-chart';
@@ -419,6 +398,7 @@ function showResults(state) {
   const { result } = state;
   const finished = state.phase === 'finished';
   const results = block('mp-dashboard');
+  if (finished) showRanking(results, state);
   const card = block('mp-card solo-quiz-card', results);
   if (!finished) {
     const choice = result.correct_choice;
@@ -454,7 +434,7 @@ function showResults(state) {
     if (bars.length) showChart(bars, card, true);
     else element('p', 'Aucune statistique disponible.', card);
   }
-  showRanking(result.ranking, results, finished, state.player_rank);
+  if (!finished) showRanking(results, state);
 }
 
 function showHostControls(state, parent) {
@@ -529,7 +509,7 @@ function render(state, syncClock = true) {
     }
   }
   if (state.phase === 'results' || state.phase === 'finished') {
-    title.textContent = state.phase === 'finished' ? (pad ? 'Partie terminée' : 'Statistiques de la partie') : (pad ? 'Manche terminée' : 'Correction · Question ' + state.round);
+    title.textContent = state.phase === 'finished' ? (pad ? 'Partie terminée' : 'Classement final') : (pad ? 'Manche terminée' : 'Correction · Question ' + state.round);
     if (pad && state.phase === 'results') element('p', 'Attendez la suite sur l’écran de projection.');
     if (pad && state.phase === 'finished') element('p', 'Le classement est affiché sur la projection.');
     if (!pad && state.result) showResults(state);
