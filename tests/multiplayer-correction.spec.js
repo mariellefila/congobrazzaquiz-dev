@@ -4,7 +4,7 @@ const gameId = '12345678-1234-1234-1234-123456789abc';
 const choices = { A: 'Dolisie', B: 'Owando', C: 'Nkayi', D: 'Ouesso' };
 const distribution = { A: 2, B: 0, C: 1, D: 3 };
 
-async function openGame(page, role) {
+async function openGame(page, role, overrides = {}) {
   const projection = role === 'projection';
   const pad = role === 'pad';
   const state = {
@@ -34,7 +34,7 @@ async function openGame(page, role) {
       host_name: 'Animateur test', share_host_name: false, players: [],
     });
   }
-  let snapshot = state;
+  let snapshot = { ...state, ...overrides };
   await page.route('**/src/lib/supabaseClient.js', (route) => route.fulfill({
     contentType: 'text/javascript',
     body: `
@@ -156,4 +156,79 @@ test('Le salon publie les seuls champs publics vers l’origine configurée apr�
     expect(decodeURIComponent(href)).toContain(link);
   }
   await page.screenshot({ path: testInfo.outputPath('salon-apercu-publie.png'), fullPage: true });
+});
+
+function finalState(count, projection) {
+  const ranking = Array.from({ length: count }, (_, index) => ({
+    name: index === 1 ? 'N'.repeat(40) : 'Joueur ' + (index + 1),
+    avatar: ['🦁', null, '🎵', '⭐'][index % 4],
+    rank: index + 1,
+    score: Math.max(10 - index, 0),
+    total_time_ms: 10000 + index * 1000,
+  }));
+  return {
+    phase: 'finished', category: 'Histoire', question_count: 10, round: 10,
+    player_rank: projection ? undefined : count, result: { ranking, question_stats: [] },
+  };
+}
+
+for (const [device, width, height, role] of [
+  ['mobile', 320, 640, 'network'], ['tablette', 768, 1024, 'network'],
+  ['ordinateur', 1440, 900, 'network'], ['projection', 1280, 720, 'projection'],
+]) {
+  for (const count of [1, 2, 3, 10, 20, 50]) {
+    test(`Classement final · ${device} · ${count} joueur(s)`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      const projection = role === 'projection';
+      const state = finalState(count, projection);
+      await openGame(page, role, state);
+      const rows = page.locator('.mp-ranking tbody tr');
+      await expect(rows).toHaveCount(count);
+      await expect(page.getByRole('columnheader')).toHaveText(['Classement', 'Nom du joueur', 'Score']);
+      await expect(rows.locator('td:first-child')).toHaveText(state.result.ranking.map(p => String(p.rank)));
+      await expect(rows.locator('.mp-points')).toHaveText(state.result.ranking.map(p => p.score + (p.score > 1 ? ' pts' : ' pt')));
+      await expect(rows.locator('.mp-you')).toHaveCount(projection ? 0 : 1);
+      if (!projection) await expect(rows.last()).toHaveAttribute('aria-current', 'true');
+      const leaders = page.locator('.mp-podium li');
+      await expect(leaders).toHaveCount(Math.min(3, count));
+      await expect(leaders.first()).toHaveCSS('animation-name', 'none');
+      await expect(leaders.first().locator('.mp-face')).toHaveText('🦁');
+      if (count >= 2) {
+        await expect(rows.nth(1)).toContainText('N'.repeat(40));
+        await expect(leaders.nth(1).locator('.mp-initials')).toHaveText('N');
+      }
+      const [gold, silver, bronze] = await leaders.locator('.mp-step').evaluateAll(nodes =>
+        nodes.map(node => node.getBoundingClientRect().toJSON()));
+      if (silver) {
+        expect(silver.x).toBeLessThan(gold.x);
+        expect(silver.height).toBeLessThan(gold.height);
+      }
+      if (bronze) {
+        expect(bronze.x).toBeGreaterThan(gold.x);
+        expect(bronze.height).toBeLessThan(silver.height);
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      expect(await page.locator('.mp-ranking, .mp-podium, .mp-ranking th, .mp-ranking td').evaluateAll(
+        nodes => nodes.every(node => node.scrollWidth <= node.clientWidth + 1),
+      )).toBe(true);
+    });
+  }
+}
+
+test('Ex æquo homonymes : une seule ligne personnelle, sans départage visuel', async ({ page }) => {
+  const state = finalState(4, false);
+  state.player_rank = 1;
+  state.result.ranking = [0, 1, 2, 3].map(i => ({
+    name: 'Lou Kodia', rank: 1, score: 8, total_time_ms: null, avatar: null, is_self: i === 1,
+  }));
+  await openGame(page, 'network', state);
+  const rows = page.locator('.mp-ranking tbody tr');
+  await expect(rows).toHaveCount(4);
+  await expect(page.locator('.mp-podium .mp-place-1')).toHaveCount(3);
+  await expect(page.locator('.mp-podium .mp-face')).toHaveText(['LK', 'LK', 'LK']);
+  await expect(page.locator('.mp-duration')).toHaveCount(0);
+  await expect(page.locator('.mp-you')).toHaveCount(1);
+  await expect(rows.nth(1)).toHaveAttribute('aria-current', 'true');
+  await expect(page.locator('.mp-tie-note')).toBeVisible();
 });

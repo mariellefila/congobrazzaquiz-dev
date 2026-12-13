@@ -56,3 +56,9 @@ Pour revenir en arrière, restaurer les versions précédentes du frontend et du
 - Intégration DEV. Après autorisation, fournir les comptes de test dédiés `CON6_TEST_EMAIL_0` à `CON6_TEST_EMAIL_4` et leurs mots de passe via le mécanisme de secrets du runner, la catégorie dédiée `CON6_TEST_CATEGORY_ID`, puis lancer `CON12_ALLOW_DEV_FIXTURES=1 npx playwright test -c playwright.multiplayer-dev.config.js`. Activer `CON12_VERIFY_PUBLIC_INVITATION=1` lorsque le service DEV expose la nouvelle route. Vérifier également le retour OAuth et l'aperçu par un crawler social réel. Les rapports d'intégration et les captures sont sous `artifacts/dev-integration/multiplayer/`.
 
 Pour tester le site publié, ajouter `CON12_PUBLISHED_DEV=1` à la commande d’intégration. Cette option cible exclusivement `https://dev.congobrazza-quiz.com`. Le serveur local reste le choix par défaut. La publication réelle d’une invitation nécessite l’origine HTTPS DEV autorisée. La suite avec comptes dédiés utilise le fournisseur e-mail de Supabase et ne valide pas le parcours OAuth.
+
+## Repérage du joueur dans le classement
+
+La migration `20261213164040_multiplayer_ranking_self.sql` complète la fonction interne `multiplayer.snapshot`. Dans `mp_state`, seul le joueur réseau reçoit `is_self: true` sur sa propre entrée de `result.ranking`. Le champ est absent sur les autres lignes et dans les vues animateur et projection. Le rang, le score, le cumul et l’ordre des entrées sont inchangés. Aucun identifiant de compte ni photo de profil supplémentaire ne circule.
+
+Le frontend utilise le rang seul s’il est unique sur une version antérieure du serveur. Si plusieurs joueurs partagent ce rang et que le marqueur est absent, il affiche la position sans désigner de ligne. Pour couvrir ces égalités, appliquer la migration après validation sur DEV. Les anciens clients ignorent le champ facultatif.

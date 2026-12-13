@@ -62,7 +62,7 @@ async function run() {
       ('con5-bad','con5','Malformed options','{}','two');
   `);
   const fixedRules = '20261213120000_multiplayer_fixed_rules.sql';
-  for (const file of files.filter(file => file !== baseline && file !== fixedRules && !file.endsWith('_storage.sql')).sort()) {
+  for (const file of files.filter(file => file !== baseline && file < fixedRules && !file.endsWith('_storage.sql')).sort()) {
     await admin.query(readFileSync(join(migrations, file), 'utf8'));
   }
   await admin.query('insert into auth.users select unnest($1::uuid[])', [ids]);
@@ -83,7 +83,9 @@ async function run() {
   const { game_id: game, code } = await rpc(host, 'create', 'room', 'con5', 2, 5, 4);
   const network = await rpc(host, 'create', 'network', 'con5', 1, 5, 2);
   const other = await rpc(host, 'create', 'network', 'con5', 1, 5, 2);
-  await admin.query(readFileSync(join(migrations, fixedRules), 'utf8'));
+  for (const file of files.filter(file => file >= fixedRules && !file.endsWith('_storage.sql')).sort()) {
+    await admin.query(readFileSync(join(migrations, file), 'utf8'));
+  }
   await assert.rejects(rpc(host, 'start', game), /MP_NOT_ENOUGH_PLAYERS/);
   await assert.rejects(rpc(host, 'join', code, 'Host'), /MP_FORBIDDEN/);
   await assert.rejects(rpc(extra, 'state', game), /MP_FORBIDDEN/);
@@ -184,8 +186,16 @@ async function run() {
   assert.equal(Number(await rpc(service, 'purge_expired')), 1);
   assert.equal((await rpc(first, 'state', network.game_id)).phase, 'question');
   await admin.query('select pg_sleep(5.1)');
+  // Same rank, name and avatar. Only the authenticated member can identify their own row.
+  await admin.query("update multiplayer.members set name = 'Alex' where game_id = $1", [network.game_id]);
+  for (const [client, expected] of [[first, [true, false]], [second, [false, true]], [host, [false, false]]]) {
+    const { result } = await rpc(client, 'state', network.game_id);
+    assert.deepEqual(result.ranking.map(row => Boolean(row.is_self)), expected);
+    assert.ok(result.ranking.every(row => row.rank === 1 && !('user_id' in row)));
+  }
   await rpc(host, 'next', network.game_id, 1);
   const networkFinished = await rpc(first, 'state', network.game_id);
+  assert.equal(networkFinished.result.ranking[0].is_self, true);
   assert.equal(networkFinished.result.question_stats.length, 1);
   assert.equal(networkFinished.result.question_stats[0].unanswered, 2);
   console.log('PASS network visibility, isolation, final result, cascading close, service-only expiry cleanup');
@@ -239,6 +249,7 @@ async function run() {
   await admin.query('update multiplayer.sessions set deadline = clock_timestamp() where id = $1', [timed.game_id]);
   await assert.rejects(rpc(fourth, 'answer', timed.game_id, 1, incorrect), /MP_DEADLINE/);
   const standings = (await rpc(anon, 'projection', timed.game_id, projection.token)).result.ranking;
+  assert.ok(standings.every(row => !('is_self' in row) && !('user_id' in row)));
   assert.deepEqual(standings.map(({ score, total_time_ms, rank }) => [score, total_time_ms, rank]),
     [[1,19000,1],[1,19000,1],[0,12,3],[0,20000,4]]);
   await admin.query('update multiplayer.responses set response_time_ms = 18000 where game_id = $1 and user_id = $2',
