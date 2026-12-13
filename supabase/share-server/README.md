@@ -31,7 +31,7 @@ par IP. L’image officielle des invitations est publique et versionnée.
 L’adhésion et la vérification de la partie se font dans le quiz.
 
 Construire l’image depuis la racine du dépôt avec `docker build -f supabase/share-server/Dockerfile .`. Le manifeste utilise une image locale
-`cbq-share-dev:con12-416f623` importée dans le containerd de `konektag-core`.
+`cbq-share-dev:con12-e099d8e` importée dans le containerd de `konektag-core`.
 Pour une mise à jour, importer une image avec un nouveau tag et mettre à jour
 le manifeste en conservant le PVC existant. Le front DEV doit publier
 `CBQ_SHARE_ORIGIN=https://share-dev.congobrazza-quiz.com`.

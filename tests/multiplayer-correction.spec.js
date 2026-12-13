@@ -73,6 +73,11 @@ for (const { role, viewport } of [
 
     const bars = page.locator('.mp-chart li');
     await expect(bars).toHaveCount(4);
+    const panel = await page.locator('.mp-panel').boundingBox();
+    const card = await page.locator('.solo-quiz-card').boundingBox();
+    expect(card.x).toBeGreaterThanOrEqual(panel.x);
+    expect(card.x + card.width).toBeLessThanOrEqual(panel.x + panel.width);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
     for (const [index, [letter, choice]] of Object.entries(choices).entries()) {
       const bar = bars.nth(index);
       await expect(bar.locator('strong')).toHaveText(letter);
@@ -114,12 +119,18 @@ test('Le salon publie les seuls champs publics vers l’origine configurée apr�
       token, expires_at: new Date(Date.now() + 60 * 60_000).toISOString(),
     } });
   });
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await openGame(page, 'host');
   const field = page.getByRole('textbox', { name: 'Lien à envoyer' });
   const publish = page.getByRole('button', { name: 'Publier le lien avec aperçu' });
   const consentName = page.getByRole('checkbox', { name: /Inclure mon nom public/ });
   await expect(field).toHaveValue(/code=A1B2C3D4E5$/);
   await expect(consentName).not.toBeChecked();
+  const copy = page.getByRole('button', { name: 'Copier le lien à envoyer' });
+  await page.getByRole('button', { name: 'Copier le code' }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('A1B2C3D4E5');
+  await copy.click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(await field.inputValue());
   expect(payloads).toEqual([]);
   await page.screenshot({ path: testInfo.outputPath('salon-avant-consentement.png'), fullPage: true });
 
@@ -130,6 +141,14 @@ test('Le salon publie les seuls champs publics vers l’origine configurée apr�
   await publish.click();
   const link = origin + '/i/' + token;
   await expect(field).toHaveValue(link);
+  await copy.click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(link);
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async () => { throw new Error('Permission denied'); };
+  });
+  await copy.click();
+  await expect(page.getByText('Lien sélectionné. Copiez-le depuis le champ.')).toBeVisible();
+  expect(await field.evaluate(input => input.value.slice(input.selectionStart, input.selectionEnd))).toBe(link);
   const fields = { code: 'A1B2C3D4E5', category: 'Géographie', mode: 'room', consent: true };
   expect(payloads).toEqual([{ ...fields, host_name: null }, { ...fields, host_name: 'Animateur test' }]);
   for (const name of ['Email', 'WhatsApp', 'Facebook']) {
