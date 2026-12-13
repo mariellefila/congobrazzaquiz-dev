@@ -74,9 +74,18 @@ for (const mode of ['network', 'room']) {
       await expect(host.page.getByRole('status').filter({ hasText: 'Code copié.' })).toBeVisible();
       expect(await host.page.evaluate(() => navigator.clipboard.readText())).toMatch(/^[A-F0-9]{10}$/);
       await expect(host.page.getByText('1 point par bonne réponse')).toBeVisible();
-      const sharedLink = await host.page.getByRole('textbox', { name: 'Lien à envoyer' }).inputValue();
-      expect(new URL(sharedLink).searchParams.get('code') || new URL(sharedLink).pathname.split('/').pop())
-        .toMatch(/^[A-F0-9]{10}$/);
+      const shareField = host.page.getByRole('textbox', { name: 'Lien à envoyer' });
+      const directLink = new URL(await shareField.inputValue());
+      expect(directLink.searchParams.get('code')).toMatch(/^[A-F0-9]{10}$/);
+      const verifyPreview = process.env.CON12_VERIFY_PUBLIC_INVITATION === '1';
+      const shareOrigin = await host.page.evaluate(() => window.CBQ_SHARE_ORIGIN);
+      if (verifyPreview) {
+        expect(shareOrigin).toBeTruthy();
+        await host.page.getByRole('button', { name: 'Publier le lien avec aperçu' }).click();
+        await expect(host.page.getByRole('status').filter({ hasText: 'Lien avec aperçu prêt à partager.' })).toBeVisible();
+        await expect(shareField).toHaveValue(/^https:\/\/[^/]+\/i\/[0-9a-f-]{36}$/);
+      }
+      const sharedLink = await shareField.inputValue();
       for (const [label, pattern] of [['Email', /^mailto:/], ['WhatsApp', /^https:\/\/wa\.me/],
         ['Facebook', /^https:\/\/www\.facebook\.com/]]) {
         const channel = host.page.getByRole('link', { name: label, exact: true });
@@ -86,13 +95,17 @@ for (const mode of ['network', 'room']) {
       await host.page.getByRole('button', { name: 'Copier le lien à envoyer' }).click();
       await expect(host.page.getByRole('status').filter({ hasText: 'Lien copié.' })).toBeVisible();
       expect(await host.page.evaluate(() => navigator.clipboard.readText())).toBe(sharedLink);
-      if (process.env.CON12_VERIFY_PUBLIC_INVITATION === '1') {
+      let publishedJoin;
+      if (verifyPreview) {
         const invitation = new URL(sharedLink);
-        expect(invitation.origin).toBe('https://share-dev.congobrazza-quiz.com');
+        expect(invitation.origin).toBe(shareOrigin);
         const headers = { 'User-Agent': 'facebookexternalhit/1.1' };
         const preview = await host.page.request.get(invitation.href, { headers, maxRedirects: 0 });
         expect(preview.status()).toBe(200);
         const html = await preview.text();
+        publishedJoin = html.match(/href="([^"]+)">Rejoindre la partie/)[1];
+        expect(new URL(publishedJoin).searchParams.get('code')).toBe(directLink.searchParams.get('code'));
+        expect(html).toContain('Rejoignez une partie');
         expect(html).toContain(`rel="canonical" href="${invitation.href}"`);
         expect(html).toContain('name="twitter:card"');
         const image = new URL(html.match(/property="og:image" content="([^"]+)"/)[1]);
@@ -111,7 +124,13 @@ for (const mode of ['network', 'room']) {
       const audience = await browser.newContext({ baseURL, viewport: { width: 1280, height: 720 } });
       contexts.push(audience);
       const guest = await audience.newPage();
-      await guest.goto(joinPath);
+      if (publishedJoin) {
+        await guest.goto(sharedLink);
+        await guest.getByRole('link', { name: 'Rejoindre la partie' }).click();
+        await expect(guest).toHaveURL(publishedJoin);
+      } else {
+        await guest.goto(joinPath);
+      }
       await expect(guest.getByRole('button', { name: 'Continuer avec Google' })).toBeVisible();
       await expect(guest.getByRole('button', { name: 'Continuer avec Facebook' })).toBeVisible();
 

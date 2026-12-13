@@ -202,7 +202,8 @@ async function run() {
     [timed.game_id]);
   assert.deepEqual(settings, [10, 20, true]);
   await assert.rejects(rpc(anon, 'invitation', timed.code), /permission denied/);
-  assert.deepEqual(await rpc(service, 'invitation', timed.code),
+  await assert.rejects(rpc(service, 'invitation', timed.code), /permission denied/);
+  assert.deepEqual(await rpc(first, 'invitation', timed.code),
     { mode: 'room', category: 'CON-5 test', host_name: null });
   await admin.query("insert into public.players (user_id,display_name) values ($1,'Guide DEV')", [ids[0]]);
   await assert.rejects(rpc(first, 'share_host_name', timed.game_id, true), /MP_FORBIDDEN/);
@@ -246,7 +247,7 @@ async function run() {
   assert.deepEqual(separated.map(({ name, rank }) => [name, rank]),
     [['Second',1],['First',2],['Third',3],['Fourth',4]]);
   await admin.query('update multiplayer.sessions set expires_at = clock_timestamp() where id = $1', [timed.game_id]);
-  await assert.rejects(rpc(service, 'invitation', timed.code), /MP_NOT_FOUND/);
+  await assert.rejects(rpc(first, 'invitation', timed.code), /MP_NOT_FOUND/);
   console.log('PASS fixed rules, consent, invitation permissions and expiration, avatars, server timing, points, ties and missing answers');
 
 }

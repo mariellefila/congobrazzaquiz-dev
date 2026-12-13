@@ -123,7 +123,7 @@ revoke all on function public.mp_create(text,text,integer), public.mp_create(tex
   public.mp_invitation(text) from public, anon, authenticated;
 grant execute on function public.mp_create(text,text,integer), public.mp_create(text,text,integer,integer,integer)
   to authenticated;
-grant execute on function public.mp_invitation(text) to authenticated, service_role;
+grant execute on function public.mp_invitation(text) to authenticated;
 
 
 create or replace function public.mp_join(p_code text, p_name text, p_avatar text default null)

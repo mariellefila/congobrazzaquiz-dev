@@ -20,30 +20,27 @@ test('arrondit le temps moyen à une décimale, même pour un nombre entier', ()
   expect(formatAverageTime(3)).toBe('3,0 s');
 });
 
-test('sert l’invitation et le partage solo sur le même serveur local', async ({ request }) => {
+async function withOfflineShareServer(run) {
   const { spawn } = await import('node:child_process');
   const { once } = await import('node:events');
-  const origin = 'https://share-dev.congobrazza-quiz.com';
+  const { mkdtemp, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const directory = await mkdtemp(join(tmpdir(), 'cbq-share-'));
+  const database = join(directory, 'shares.sqlite');
+  const origin = 'https://share-fixture.example';
   const quiz = 'https://dev.congobrazza-quiz.com';
-  const code = 'A1B2C3D4E5';
-  // Keep the HTTP server and artwork real. The invitation lookup is a local fixture.
   const source = `
-    import { Server } from 'node:net';
+    import { Server, Socket } from 'node:net';
     const listen = Server.prototype.listen;
     Server.prototype.listen = function () {
       return listen.call(this, 0, '127.0.0.1', () => process.stdout.write(String(this.address().port)));
     };
-    globalThis.fetch = async (url, options) => {
-      if (!url.endsWith('/rest/v1/rpc/mp_invitation')) throw new Error('Requête inattendue');
-      if (JSON.parse(options.body).p_code !== '${code}') {
-        return Response.json({ message: 'MP_NOT_FOUND' }, { status: 400 });
-      }
-      return Response.json({ host_name: 'Test < &', category: 'Géographie', mode: 'network' });
-    };
+    Socket.prototype.connect = globalThis.fetch = () => { process.exit(91); };
     await import('./supabase/share-server/server.mjs');
   `;
   const server = spawn(process.execPath, ['--input-type=module', '-e', source], {
-    env: { ...process.env, CBQ_SHARE_ORIGIN: origin, CBQ_SHARE_DB: ':memory:', CBQ_INVITATION_DEV_KEY: 'fixture' },
+    env: { CBQ_SHARE_ORIGIN: origin, CBQ_SHARE_DB: database },
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   const closed = once(server, 'close');
@@ -52,8 +49,37 @@ test('sert l’invitation et le partage solo sur le même serveur local', async 
       once(server.stdout, 'data').then(([data]) => Number(String(data).trim())),
       closed.then(([status]) => { throw new Error('Serveur de test arrêté (' + status + ')'); }),
     ]);
-    const local = 'http://127.0.0.1:' + port;
-    const invitation = '/i/' + code;
+    await run({ local: 'http://127.0.0.1:' + port, quiz, origin, database });
+    expect(server.exitCode).toBeNull();
+  } finally {
+    server.kill();
+    await closed;
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+test('publie et expire une invitation SQLite avec les connexions sortantes bloquées', async ({ request }) => {
+  await withOfflineShareServer(async ({ local, quiz, origin, database }) => {
+    const { DatabaseSync } = await import('node:sqlite');
+    const code = 'A1B2C3D4E5';
+    const payload = { code, category: 'Géographie', mode: 'network', consent: true, host_name: 'Test < &' };
+    const publish = (data, origin = quiz) => request.post(local + '/i', { headers: { Origin: origin }, data });
+    const preflight = await request.fetch(local + '/i', { method: 'OPTIONS', headers: { Origin: quiz } });
+    expect(preflight.status()).toBe(204);
+    expect(preflight.headers()['access-control-allow-origin']).toBe(quiz);
+    expect((await publish(payload, 'https://other.example')).status()).toBe(403);
+    for (const invalid of [
+      { consent: false }, { code: 'INVALIDE' }, { category: 'x'.repeat(81) }, { mode: 'solo' },
+      { host_name: 'private@example.test' }, { projection_token: 'fixture' },
+    ]) {
+      expect((await publish({ ...payload, ...invalid })).status()).toBe(400);
+    }
+    const created = await publish(payload);
+    expect(created.status()).toBe(201);
+    const { token, expires_at } = await created.json();
+    expect(Date.parse(expires_at) - Date.now()).toBeGreaterThan(59 * 60_000);
+    expect(Date.parse(expires_at) - Date.now()).toBeLessThanOrEqual(60 * 60_000);
+    const invitation = '/i/' + token;
     const headers = { 'User-Agent': 'facebookexternalhit/1.1' };
     const get = await request.get(local + invitation, { headers });
     expect(get.status()).toBe(200);
@@ -79,6 +105,27 @@ test('sert l’invitation et le partage solo sur le même serveur local', async 
     }
     expect((await request.get(local + '/i/1234567890')).status()).toBe(404);
 
+    const nameless = await (await publish({ ...payload, host_name: null })).json();
+    expect(nameless.token).not.toBe(token);
+    const namelessHtml = await (await request.get(local + '/i/' + nameless.token)).text();
+    expect(namelessHtml).toContain('Rejoignez une partie');
+    expect(namelessHtml).not.toContain('Test &lt; &amp;');
+    const db = new DatabaseSync(database);
+    try {
+      expect(db.prepare('SELECT code, host_name FROM invitations WHERE token = ?').get(token)).toEqual({
+        code, host_name: payload.host_name,
+      });
+      db.prepare('UPDATE invitations SET expires_at = 0 WHERE token = ?').run(token);
+    } finally {
+      db.close();
+    }
+    expect((await request.get(local + invitation)).status()).toBe(404);
+    expect((await request.head(local + invitation)).status()).toBe(404);
+  });
+});
+
+test('conserve la création, le HTML et les images du score avec les connexions sortantes bloquées', async ({ request }) => {
+  await withOfflineShareServer(async ({ local, quiz }) => {
     const solo = await request.post(local + '/r', {
       headers: { Origin: quiz }, data: { ...result, consent: true },
     });
@@ -87,9 +134,12 @@ test('sert l’invitation et le partage solo sur le même serveur local', async 
     const card = await request.get(local + '/r/' + token);
     expect(card.status()).toBe(200);
     expect(await card.text()).toContain('Marielle a obtenu 9/10');
-    expect((await request.get(local + '/r/' + token + '/score.png')).status()).toBe(200);
-  } finally {
-    server.kill();
-    await closed;
-  }
+    const score = '/r/' + token;
+    for (const path of [score, score + '/score.png', score + '/score-portrait.png']) {
+      expect((await request.head(local + path)).status()).toBe(200);
+    }
+    const png = await request.get(local + score + '/score.png');
+    expect(png.status()).toBe(200);
+    expect(png.headers()['content-type']).toBe('image/png');
+  });
 });

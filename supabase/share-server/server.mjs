@@ -6,7 +6,7 @@ import { formatAverageTime, scoreImage, width, height } from './score-image.mjs'
 
 const quizOrigin = 'https://dev.congobrazza-quiz.com';
 const quizUrl = quizOrigin + '/';
-const { CBQ_INVITATION_DEV_KEY, CBQ_SHARE_ORIGIN, CBQ_SHARE_DB = 'shares.sqlite', PORT = '8080' } = process.env;
+const { CBQ_SHARE_ORIGIN, CBQ_SHARE_DB = 'shares.sqlite', PORT = '8080' } = process.env;
 // Bump this filename when the artwork changes to give social caches a new URL.
 const imageVersion = 7;
 const currentImageFile = `score-v${imageVersion}.png`;
@@ -25,7 +25,27 @@ db.exec(`
 const insert = db.prepare('INSERT INTO shares VALUES (?, ?, ?, ?, ?, ?)');
 const lookup = db.prepare('SELECT first_name, category, correct, total, average_seconds FROM shares WHERE token = ?');
 
-async function readResult(request) {
+const invitationsTtl = 60 * 60 * 1000;
+db.exec(`
+  CREATE TABLE IF NOT EXISTS invitations (
+    token TEXT PRIMARY KEY, code TEXT NOT NULL, category TEXT NOT NULL,
+    mode TEXT NOT NULL, host_name TEXT, expires_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS invitations_expiry ON invitations(expires_at);
+`);
+const insertInvitation = db.prepare('INSERT INTO invitations VALUES (?, ?, ?, ?, ?, ?)');
+const findInvitation = db.prepare('SELECT code, category, mode, host_name FROM invitations WHERE token = ? AND expires_at > ?');
+const deleteExpiredInvitations = db.prepare('DELETE FROM invitations WHERE expires_at <= ?');
+deleteExpiredInvitations.run(Date.now());
+setInterval(() => {
+  try {
+    deleteExpiredInvitations.run(Date.now());
+  } catch (error) {
+    console.error('Nettoyage des invitations indisponible', error.code);
+  }
+}, 60_000).unref();
+
+async function readJson(request) {
   let body = '';
   request.setEncoding('utf8');
   for await (const chunk of request) {
@@ -39,7 +59,11 @@ async function readResult(request) {
   } catch {
     return null;
   }
-  if (!data || typeof data !== 'object') return null;
+  return data && typeof data === 'object' && !Array.isArray(data) ? data : null;
+}
+
+function readResult(data) {
+  if (!data) return null;
   const { first_name, category, correct, total, average_seconds, consent } = data;
   if (consent !== true || typeof first_name !== 'string' || first_name.length > 40 ||
       !/^\p{L}+(?:['’-]\p{L}+)*$/u.test(first_name) ||
@@ -48,6 +72,17 @@ async function readResult(request) {
       !Number.isInteger(correct) || correct < 0 || correct > total ||
       !Number.isFinite(average_seconds) || average_seconds < 0 || average_seconds > 20) return null;
   return { first_name, category: category.trim(), correct, total, average_seconds };
+}
+
+function readInvitation(data) {
+  if (!data || Object.keys(data).some((key) => !['code', 'category', 'mode', 'host_name', 'consent'].includes(key))) return null;
+  const { code, category, mode, host_name = null, consent } = data;
+  const publicText = (value, limit) => typeof value === 'string' &&
+    value.length <= limit && value.trim() && !/[\p{Cc}]/u.test(value);
+  if (consent !== true || typeof code !== 'string' || !/^[A-F0-9]{10}$/.test(code) ||
+      !['room', 'network'].includes(mode) || !publicText(category, 80) ||
+      (host_name !== null && (!publicText(host_name, 40) || host_name.includes('@')))) return null;
+  return { code, category: category.trim(), mode, host_name: host_name?.trim() ?? null };
 }
 
 const pageStyle = `
@@ -78,6 +113,17 @@ function html(result, page, image) {
   const time = formatAverageTime(average_seconds);
   const description = `${first_name} · ${correct}/${total} · ${category} · Temps moyen par question ${time}. Feras-tu mieux ?`;
   const alt = `Score de ${first_name} à Congo Brazza Quiz : ${correct}/${total}`;
+  return shareHtml({
+    title, description, page, image, alt, imageWidth: width, imageHeight: height,
+    body: `<div class="result-card">
+<img src="${escape(image)}" alt="${escape(alt)}" width="${width}" height="${height}">
+<a class="result-card-play" href="${quizUrl}" aria-label="Relève le défi !"></a>
+</div>
+<p><a href="${quizUrl}">Jouer à Congo Brazza Quiz</a></p>`,
+  });
+}
+
+function shareHtml({ title, description, page, image, alt, imageWidth, imageHeight, body }) {
   return `<!doctype html>
 <html lang="fr" prefix="og: https://ogp.me/ns#">
 <head>
@@ -96,8 +142,8 @@ function html(result, page, image) {
 <meta property="og:image" content="${escape(image)}">
 <meta property="og:image:secure_url" content="${escape(image)}">
 <meta property="og:image:type" content="image/png">
-<meta property="og:image:width" content="${width}">
-<meta property="og:image:height" content="${height}">
+<meta property="og:image:width" content="${imageWidth}">
+<meta property="og:image:height" content="${imageHeight}">
 <meta property="og:image:alt" content="${escape(alt)}">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="${escape(title)}">
@@ -110,93 +156,34 @@ function html(result, page, image) {
 <main>
 <h1>${escape(title)}</h1>
 <p>${escape(description)}</p>
-<div class="result-card">
-<img src="${escape(image)}" alt="${escape(alt)}" width="${width}" height="${height}">
-<a class="result-card-play" href="${quizUrl}" aria-label="Relève le défi !"></a>
-</div>
-<p><a href="${quizUrl}">Jouer à Congo Brazza Quiz</a></p>
+${body}
 </main>
 </body>
 </html>`;
 }
 
-const invitationRoute = /^\/i\/([A-F0-9]{10})$/;
 const invitationImagePath = '/i/congo-brazza-quiz-v1.png';
 const invitationImage = readFileSync(new URL('../../og/congo-brazza-quiz.png', import.meta.url));
 const invitationWidth = invitationImage.readUInt32BE(16);
 const invitationHeight = invitationImage.readUInt32BE(20);
-const invitationRpc = 'https://xbsequfhjqdcarsidxxa.supabase.co/rest/v1/rpc/mp_invitation';
-let invitationWindow = 0;
-let remainingLookups = 0;
+const tokenPattern = '([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})';
+const invitationRoute = new RegExp(`^/i/${tokenPattern}$`);
+const route = new RegExp(`^/r/${tokenPattern}(?:/(score(?:-portrait)?(?:-v[1-9]\\d*)?\\.png))?$`);
 
-function allowInvitationLookup() {
-  const now = Date.now();
-  if (now >= invitationWindow) {
-    invitationWindow = now + 60_000;
-    remainingLookups = 240;
-  }
-  if (remainingLookups === 0) return false;
-  remainingLookups--;
-  return true;
-}
-
-async function lookupInvitation(code) {
-  const response = await fetch(invitationRpc, {
-    method: 'POST',
-    headers: {
-      apikey: CBQ_INVITATION_DEV_KEY,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ p_code: code }),
-    signal: AbortSignal.timeout(3000),
-  });
-  const preview = await response.json();
-  if (!response.ok) {
-    if (preview.message === 'MP_NOT_FOUND') return null;
-    throw new Error('RPC invitation indisponible');
-  }
-  return preview;
-}
-
-function invitationHtml(code, { host_name, category, mode }) {
+function invitationHtml(token, { code, host_name, category, mode }) {
   const title = 'Invitation à Congo Brazza Quiz';
   const description = `${host_name ? host_name + ' vous invite' : 'Rejoignez une partie'} · ${category} · ${mode === 'room' ? 'Salle' : 'Réseau'}`;
-  const page = shareOrigin.origin + '/i/' + code;
-  const image = shareOrigin.origin + invitationImagePath;
   const join = quizOrigin + '/pages/multijoueur.html?code=' + code;
-  const alt = 'Logo officiel de Congo Brazza Quiz';
-  return `<!doctype html>
-<html lang="fr"><head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex, noarchive">
-<title>${escape(title)}</title>
-<link rel="canonical" href="${escape(page)}">
-<meta property="og:url" content="${escape(page)}">
-<meta property="og:type" content="website">
-<meta property="og:locale" content="fr_CG">
-<meta property="og:site_name" content="Congo Brazza Quiz">
-<meta property="og:title" content="${escape(title)}">
-<meta property="og:description" content="${escape(description)}">
-<meta property="og:image" content="${escape(image)}">
-<meta property="og:image:type" content="image/png">
-<meta property="og:image:alt" content="${escape(alt)}">
-<meta property="og:image:width" content="${invitationWidth}">
-<meta property="og:image:height" content="${invitationHeight}">
-<meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="${escape(title)}">
-<meta name="twitter:description" content="${escape(description)}">
-<meta name="twitter:image" content="${escape(image)}">
-<meta name="twitter:image:alt" content="${escape(alt)}">
-<style>${pageStyle}</style>
-</head><body><main>
-<h1>${escape(title)}</h1>
-<p>${escape(description)}</p>
-<p><a href="${escape(join)}">Rejoindre la partie</a></p>
-</main></body></html>`;
+  return shareHtml({
+    title, description,
+    page: shareOrigin.origin + '/i/' + token,
+    image: shareOrigin.origin + invitationImagePath,
+    alt: 'Logo officiel de Congo Brazza Quiz',
+    imageWidth: invitationWidth, imageHeight: invitationHeight,
+    body: `<p><a href="${escape(join)}">Rejoindre la partie</a></p>`,
+  });
 }
 
-const route = /^\/r\/([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})(?:\/(score(?:-portrait)?(?:-v[1-9]\d*)?\.png))?$/;
 createServer(async (request, response) => {
   function send(status, body, type = 'text/plain; charset=utf-8', extra = {}) {
     response.writeHead(status, { ...headers, ...extra, 'Content-Type': type });
@@ -205,7 +192,7 @@ createServer(async (request, response) => {
 
   // Match origin-form paths and use configured HTTPS origin for metadata.
   const path = request.url.split('?', 1)[0];
-  if (path === '/r') {
+  if (path === '/r' || path === '/i') {
     const cors = {
       'Access-Control-Allow-Origin': quizOrigin,
       'Access-Control-Allow-Methods': 'POST',
@@ -219,7 +206,16 @@ createServer(async (request, response) => {
       return send(415, 'Format non pris en charge.', undefined, cors);
     }
     try {
-      const result = await readResult(request);
+      const data = await readJson(request);
+      if (path === '/i') {
+        const invitation = readInvitation(data);
+        if (!invitation) return send(400, 'Invitation invalide.', undefined, cors);
+        const token = randomUUID();
+        const expiresAt = Date.now() + invitationsTtl;
+        insertInvitation.run(token, invitation.code, invitation.category, invitation.mode, invitation.host_name, expiresAt);
+        return send(201, JSON.stringify({ token, expires_at: new Date(expiresAt).toISOString() }), 'application/json', cors);
+      }
+      const result = readResult(data);
       if (!result) return send(400, 'Résultat invalide.', undefined, cors);
       const token = randomUUID();
       insert.run(token, result.first_name, result.category, result.correct, result.total, result.average_seconds);
@@ -239,15 +235,11 @@ createServer(async (request, response) => {
         'Content-Length': invitationImage.length,
       });
     }
-    if (!CBQ_INVITATION_DEV_KEY) return send(503, 'Invitations temporairement indisponibles.');
-    if (!allowInvitationLookup()) {
-      return send(429, 'Trop de demandes.', undefined, { 'Retry-After': '60' });
-    }
     try {
-      const [, code] = invitation;
-      const preview = await lookupInvitation(code);
+      const [, token] = invitation;
+      const preview = findInvitation.get(token, Date.now());
       if (!preview) return send(404, 'Invitation introuvable.');
-      return send(200, invitationHtml(code, preview), 'text/html; charset=utf-8');
+      return send(200, invitationHtml(token, preview), 'text/html; charset=utf-8');
     } catch {
       return send(503, 'Invitations temporairement indisponibles.');
     }

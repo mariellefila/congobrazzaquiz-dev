@@ -1,3 +1,4 @@
+import { getShareOrigin } from './shareOrigin.js';
 import { initSupabase } from '../lib/supabaseClient.js';
 import { getDisplayName } from '../api/playerProfile.js';
 
@@ -40,6 +41,9 @@ let signature;
 let expiresAt;
 let timer;
 let projectionLink;
+let publishedInvitation;
+let publishingInvitation = false;
+let invitationExpiryTimer;
 
 function element(tag, text, parent = content) {
   const node = document.createElement(tag);
@@ -183,6 +187,12 @@ async function showJoin(user) {
   });
 }
 
+function refreshInvitation() {
+  if (snapshot?.phase !== 'lobby') return;
+  signature = null;
+  render(snapshot, false);
+}
+
 function showLobby(state, host) {
   title.textContent = projection ? 'Projection · Salon' : host ? 'Ma partie à plusieurs'
     : state.mode === 'room' ? 'Vous avez rejoint la salle !' : 'Vous avez rejoint la partie !';
@@ -194,9 +204,6 @@ function showLobby(state, host) {
     const invitation = block('mp-card mp-invitation', grid);
     element('h2', 'Code de la partie', invitation);
     const joinPage = page({ code: state.code });
-    const origin = window.CBQ_SHARE_ORIGIN;
-    const link = origin === 'https://share-dev.congobrazza-quiz.com'
-      ? new URL('/i/' + state.code, origin) : joinPage;
     const codeLine = block('mp-code-line', invitation);
     const codeText = element('span', state.code, codeLine);
     codeText.className = 'mp-code';
@@ -213,10 +220,12 @@ function showLobby(state, host) {
     const publicLink = element('input', '', invitation);
     publicLink.setAttribute('aria-label', 'Lien à envoyer');
     publicLink.readOnly = true;
-    publicLink.value = link.href;
+    const currentLink = () => publishedInvitation?.code === state.code &&
+      publishedInvitation.expiresAt > Date.now() ? publishedInvitation.url : joinPage.href;
     button('Copier le lien à envoyer', async () => {
+      publicLink.value = currentLink();
       try {
-        await navigator.clipboard.writeText(link.href);
+        await navigator.clipboard.writeText(publicLink.value);
         feedback.textContent = 'Lien copié.';
       } catch {
         publicLink.focus();
@@ -225,26 +234,77 @@ function showLobby(state, host) {
       }
     }, invitation);
     const channels = block('mp-share-channels', invitation);
-    const encodedLink = encodeURIComponent(link.href);
-    for (const [label, href] of [
-      ['Email', 'mailto:?subject=' + encodeURIComponent('Invitation Congo Brazza Quiz') + '&body=' + encodedLink],
-      ['WhatsApp', 'https://wa.me/?text=' + encodedLink],
-      ['Facebook', 'https://www.facebook.com/sharer/sharer.php?u=' + encodedLink],
-    ]) {
+    const channelLinks = [
+      ['Email', 'mailto:?subject=' + encodeURIComponent('Invitation Congo Brazza Quiz') + '&body='],
+      ['WhatsApp', 'https://wa.me/?text='],
+      ['Facebook', 'https://www.facebook.com/sharer/sharer.php?u='],
+    ].map(([label, prefix]) => {
       const channel = element('a', label, channels);
-      channel.href = href;
       if (label !== 'Email') {
         channel.target = '_blank';
         channel.rel = 'noopener noreferrer';
       }
+      channel.addEventListener('click', () => {
+        channel.href = prefix + encodeURIComponent(currentLink());
+      });
+      return { channel, prefix };
+    });
+    function updateLinks() {
+      publicLink.value = currentLink();
+      for (const { channel, prefix } of channelLinks) {
+        channel.href = prefix + encodeURIComponent(publicLink.value);
+      }
+    }
+    updateLinks();
+    const origin = getShareOrigin();
+    if (origin && currentLink() === joinPage.href) {
+      element('p', 'Publier un aperçu rend le code, la catégorie et le mode accessibles via le lien pendant une heure.', invitation);
+      let includeName;
+      if (state.host_name) {
+        const label = element('label', '', invitation);
+        label.className = 'mp-invitation-consent';
+        includeName = element('input', '', label);
+        includeName.type = 'checkbox';
+        label.append(' Inclure mon nom public (' + state.host_name + ') dans l’aperçu');
+      }
+      const publish = button('Publier le lien avec aperçu', async () => {
+        if (publishingInvitation) return;
+        publishingInvitation = publish.disabled = true;
+        try {
+          const response = await fetch(origin + '/i', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              code: state.code, category: state.category, mode: state.mode,
+              host_name: includeName?.checked ? state.host_name : null, consent: true,
+            }),
+            signal: AbortSignal.timeout(8000),
+          });
+          if (!response.ok) throw new Error('Partage indisponible');
+          const { token, expires_at } = await response.json();
+          const expiry = Date.parse(expires_at);
+          if (typeof token !== 'string' || !uuid.test(token) || !Number.isFinite(expiry) || expiry <= Date.now()) {
+            throw new Error('Partage indisponible');
+          }
+          publishedInvitation = { code: state.code, url: origin + '/i/' + token, expiresAt: expiry };
+          clearTimeout(invitationExpiryTimer);
+          invitationExpiryTimer = setTimeout(refreshInvitation, expiry - Date.now());
+          refreshInvitation();
+          feedback.textContent = 'Lien avec aperçu prêt à partager.';
+        } catch {
+          feedback.textContent = 'Aperçu indisponible. Le lien direct reste disponible.';
+        } finally {
+          publishingInvitation = publish.disabled = false;
+        }
+      }, invitation);
     }
     if (state.host_name) {
-      button(state.share_host_name ? 'Masquer mon nom public' : 'Afficher mon nom public sur l’invitation',
+      button(state.share_host_name ? 'Masquer mon nom dans le salon' : 'Afficher mon nom dans le salon',
         () => mutate('mp_share_host_name', { p_visible: !state.share_host_name }), invitation);
     }
     const canvas = element('canvas', 'QR du lien de participation', invitation);
     import('https://cdn.jsdelivr.net/npm/qrcode@1.5.4/+esm')
-      .then(({ default: qr }) => qr.toCanvas(canvas, link.href, { width: 200 }))
+      .then(({ default: qr }) => qr.toCanvas(canvas, joinPage.href, { width: 200 }))
       .catch(() => canvas.replaceWith(document.createTextNode('QR indisponible. Le lien de participation est affiché.')));
     const rules = block('mp-card', grid);
     element('h2', 'Règles de la partie', rules);

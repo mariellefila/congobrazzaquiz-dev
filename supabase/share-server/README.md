@@ -1,4 +1,4 @@
-# Service de partage solo DEV
+# Service de partage DEV
 
 GitHub Pages sert le quiz sur `https://dev.congobrazza-quiz.com`. Le sous-domaine
 `https://share-dev.congobrazza-quiz.com` pointe vers Traefik sur `konektag-core`.
@@ -19,6 +19,16 @@ respectant les proportions de la maquette. Les chemins d’image historiques
 servent cette même carte. Le temps moyen est affiché avec une décimale.
 Les réponses ne sont pas indexables. Incrémenter `imageVersion` à chaque
 changement visuel pour renouveler la clé de cache des plateformes sociales.
+
+Les invitations utilisent la même instance. Après consentement, le frontend
+publie sur `POST /i` le code, la catégorie et le mode, ainsi qu’un nom public
+facultatif. Le partageur valide et stocke ces données déclaratives dans le
+même fichier SQLite. La réponse 201 contient un token opaque et son échéance.
+`GET` et `HEAD` sur `/i/{token}` servent l’aperçu pendant une heure. La purge
+des invitations expirées est indépendante du stockage des scores. Comme pour
+le score, la création est soumise à une origine autorisée et à la limitation
+par IP. L’image officielle des invitations est publique et versionnée.
+L’adhésion et la vérification de la partie se font dans le quiz.
 
 Construire l’image depuis la racine du dépôt avec `docker build -f supabase/share-server/Dockerfile .`. Le manifeste utilise une image locale
 `cbq-share-dev:sqlite-graphics-v7-cta` importée dans le containerd de `konektag-core`.
