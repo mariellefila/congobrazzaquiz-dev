@@ -45,6 +45,15 @@ for (const viewport of [
 }
 
 test.describe('Congo-Brazza Quizz', () => {
+  // This suite validates the guest catalogue and gameplay without depending on
+  // the timing or availability of DEV Auth/CDN; real connectivity is exercised
+  // by integration/public-dev.spec.js.
+  test.beforeEach(async ({ page }) => {
+    await page.route('**/supabase-config.js', route => route.fulfill({
+      contentType: 'application/javascript',
+      body: '// Guest mode: intentionally no Supabase configuration.',
+    }));
+  });
   test('loads the menu and completes a quiz session', async ({ page }) => {
     await page.goto('/pages/categorie.html');
 

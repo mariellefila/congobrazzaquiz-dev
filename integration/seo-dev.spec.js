@@ -6,6 +6,7 @@ const publicPaths = [
   '/', '/pages/mode.html', '/pages/categorie.html', '/pages/leaderboard.html',
   '/pages/multijoueur.html', '/pages/politique-confidentialite.html',
   '/pages/proposer-publicite.html', '/pages/proposer-question.html',
+  '/pages/conditions-utilisation.html', '/pages/suppression-donnees.html', '/pages/mentions-legales.html', '/pages/regles-du-jeu.html',
 ];
 
 test('le HTML brut expose des métadonnées uniques et les crawlers peuvent lire le DEV', async ({ request }) => {
